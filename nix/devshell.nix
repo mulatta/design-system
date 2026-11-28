@@ -5,6 +5,7 @@
   nodejs,
   obsidian,
   playwright-driver,
+  fonts,
   impeccable,
   formatter,
 }:
@@ -34,11 +35,13 @@ mkShellNoCC {
     nodejs
     obsidian
 
+    fonts
     impeccable
     formatter
   ];
 
   env = {
+    WONGOJI_FONTS = "${fonts}";
     IMPECCABLE_BIN = lib.getExe impeccable;
     IMPECCABLE_BROWSER = headlessShell;
     IMPECCABLE_NO_UPDATE_CHECK = "1";

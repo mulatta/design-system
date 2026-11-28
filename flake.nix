@@ -40,7 +40,7 @@
 
       devShells = eachSystem (system: {
         default = pkgsFor.${system}.callPackage ./nix/devshell.nix {
-          inherit (self.packages.${system}) impeccable;
+          inherit (self.packages.${system}) fonts impeccable;
           formatter = formatter.${system};
         };
       });

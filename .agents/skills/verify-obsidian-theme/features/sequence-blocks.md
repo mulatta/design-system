@@ -1,6 +1,6 @@
 # Sequence blocks
 
-The sequence plugin (`obsidian/sequence-plugin/`, flake attribute `obsidian-sequence-plugin`, plugin id `sequence-blocks`) renders `fasta`, `dna`, `rna`, and `protein` code blocks in the GenBank layout, and the theme's `obsidian/theme/src/sequence.css` draws them as manuscript cells. Whatever shape the input has, the block stays inside the note column and shows as many groups of ten per line as fit it, up to 60 residues, with the start position on each line, and copying gives back the sequence as written. These checks need a run launched with `--plugin obsidian-sequence-plugin`; without it the same notes show plain code blocks.
+The sequence plugin (`obsidian/sequence-plugin/`, plugin id `sequence-blocks`) renders `fasta`, `dna`, `rna`, and `protein` code blocks in the GenBank layout, and the theme's `obsidian/theme/src/sequence.css` draws them as manuscript cells. Whatever shape the input has, the block stays inside the note column and shows as many groups of ten per line as fit it, up to 60 residues, with the start position on each line, and copying gives back the sequence as written. These checks need a run launched with `--plugin obsidian/sequence-plugin`; without it the same notes show plain code blocks.
 
 ## Sub-features
 
@@ -32,7 +32,7 @@ The sequence plugin (`obsidian/sequence-plugin/`, flake attribute `obsidian-sequ
 
 Preconditions:
 
-- Baseline preconditions hold for run `agent`, launched with `obs launch --plugin obsidian-sequence-plugin`.
+- Baseline preconditions hold for run `agent`, launched with `obs launch --plugin obsidian/sequence-plugin`.
 - `obs doctor` lists `sequence-blocks` in `enabledPlugins` and reports `installCurrent: true`. After an edit under `obsidian/sequence-plugin/`, run `obs sync`.
 
 - **Every input shape, light.** Run `obs shot --note sequences --view reading --scheme light` and again with `--scroll 600` and `--scroll 1200`. Together they show `seq-lines`, `seq-groups`, `seq-pos`, `seq-header`, `seq-records`, `seq-cells`, `seq-column`, `seq-reflow`, and `seq-inline` on the last capture.

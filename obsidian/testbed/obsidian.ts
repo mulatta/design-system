@@ -15,6 +15,7 @@ import { createServer } from "node:net";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { buildSync } from "esbuild";
 import {
 	type Browser,
 	type CDPSession,
@@ -22,13 +23,14 @@ import {
 	errors,
 	type Page,
 } from "playwright-core";
+import { options as pluginBuild } from "../sequence-plugin/build.ts";
 import { buildTheme } from "../theme/build.ts";
 
 const testbed = dirname(fileURLToPath(import.meta.url));
 const repo = process.cwd();
 const verifyRoot = join(repo, "build", "verify");
 
-type InstalledPlugin = { attr: string; id: string };
+type InstalledPlugin = { dir: string; id: string };
 
 type RunState = {
 	pid: number;
@@ -169,14 +171,12 @@ function installStyles(
 ): string[] {
 	const stamp = token ? `\n/* ${token} */\n` : "";
 	if (theme === "wongoji") {
-		const built = spawnSync("nix", ["build", ".#fonts", "-o", "build/fonts"], {
-			stdio: "inherit",
-		});
-		if (built.status !== 0) fail("nix build .#fonts failed");
+		const fontsOut = process.env.WONGOJI_FONTS;
+		if (!fontsOut) fail("WONGOJI_FONTS is unset; run inside `nix develop -c`");
 		const dir = join(vault, ".obsidian", "themes", "Wongoji");
 		mkdirSync(dir, { recursive: true });
 		const fonts = readFileSync(
-			join(repo, "build", "fonts", "share", "design-system", "fonts.css"),
+			join(fontsOut, "share", "design-system", "fonts.css"),
 			"utf8",
 		);
 		const css = buildTheme();
@@ -199,38 +199,41 @@ function installStyles(
 	return names;
 }
 
-function buildPlugin(attr: string): string {
-	const built = spawnSync(
-		"nix",
-		[
-			"build",
-			`.#${attr}`,
-			"-o",
-			join("build", "plugins", attr),
-			"--print-out-paths",
-		],
-		{ encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
-	);
-	if (built.status !== 0) fail(`nix build .#${attr} failed`);
-	return built.stdout.trim();
+function pluginFiles(dir: string): {
+	id: string;
+	files: Record<string, string>;
+} {
+	const manifestPath = join(dir, "manifest.json");
+	if (!existsSync(manifestPath))
+		fail(`${dir} is not an Obsidian plugin: manifest.json is missing`);
+	const manifest = readFileSync(manifestPath, "utf8");
+	const { id } = JSON.parse(manifest) as { id: string };
+	const [main] = buildSync({
+		...pluginBuild,
+		entryPoints: [join(dir, "src", "main.ts")],
+		write: false,
+	}).outputFiles;
+	const files: Record<string, string> = {
+		"manifest.json": manifest,
+		"main.js": main.text,
+	};
+	const styles = join(dir, "styles.css");
+	if (existsSync(styles)) files["styles.css"] = readFileSync(styles, "utf8");
+	return { id, files };
 }
 
 function pluginDir(vault: string, id: string): string {
 	return join(vault, ".obsidian", "plugins", id);
 }
 
-function installPlugins(vault: string, attrs: string[]): InstalledPlugin[] {
-	return attrs.map((attr) => {
-		const out = buildPlugin(attr);
-		const manifest = join(out, "manifest.json");
-		if (!existsSync(manifest))
-			fail(`.#${attr} is not an Obsidian plugin: ${manifest} is missing`);
-		const { id } = JSON.parse(readFileSync(manifest, "utf8")) as { id: string };
+function installPlugins(vault: string, dirs: string[]): InstalledPlugin[] {
+	return dirs.map((source) => {
+		const { id, files } = pluginFiles(source);
 		const dir = pluginDir(vault, id);
 		mkdirSync(dir, { recursive: true });
-		for (const name of readdirSync(out))
-			writeFileSync(join(dir, name), readFileSync(join(out, name)));
-		return { attr, id };
+		for (const [name, text] of Object.entries(files))
+			writeFileSync(join(dir, name), text);
+		return { dir: resolve(source), id };
 	});
 }
 
@@ -273,14 +276,12 @@ function installCurrent(state: RunState): boolean {
 		)
 	)
 		return false;
-	return state.plugins.every(({ attr, id }) => {
-		const out = buildPlugin(attr);
-		return readdirSync(out).every(
-			(name) =>
-				installed(join(pluginDir(state.vault, id), name)) ===
-				readFileSync(join(out, name), "utf8"),
-		);
-	});
+	return state.plugins.every(({ dir, id }) =>
+		Object.entries(pluginFiles(dir).files).every(
+			([name, text]) =>
+				installed(join(pluginDir(state.vault, id), name)) === text,
+		),
+	);
 }
 
 async function conceal(page: Page): Promise<void> {
@@ -316,7 +317,7 @@ async function sync(args: string[]): Promise<void> {
 	installStyles(state.vault, state.theme, state.snippets, token);
 	installPlugins(
 		state.vault,
-		state.plugins.map((p) => p.attr),
+		state.plugins.map((p) => p.dir),
 	);
 	const { browser, page } = await connect(state);
 	const expected = (state.theme === "wongoji" ? 1 : 0) + state.snippets.length;

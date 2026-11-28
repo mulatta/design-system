@@ -30,11 +30,12 @@ obs launch
 - Options:
   - `--theme wongoji|none`: `none` launches stock Obsidian.
   - `--snippet <file.css>`: repeatable, copied and enabled as a CSS snippet.
-  - `--plugin <flake-attr>`: repeatable. Builds `.#<attr>` and enables it, and `READY` waits until it has loaded. The repository's plugin is `obsidian-sequence-plugin` (id `sequence-blocks`).
+  - `--plugin <dir>`: repeatable. Bundles the plugin source in `<dir>` (`manifest.json`, `src/main.ts`, `styles.css`) with esbuild, installs and enables it, and `READY` waits until it has loaded. The repository's plugin is `obsidian/sequence-plugin` (id `sequence-blocks`).
   - `--cssclass <class>`: added to every note's `cssclasses`.
   - `--scheme light|dark`: the scheme at start.
   - `--notes <dir>`: replaces the fixture notes.
-- After an edit to `DESIGN.md`, `obsidian/theme/src/`, a `--snippet` file, `nix/fonts/`, or a `--plugin` source such as `obsidian/sequence-plugin/`, run `obs sync`. It loads the edit into the live run and prints `SYNCED`. Notes are not synced, so relaunch to pick up an edited fixture note.
+- The fonts come from `WONGOJI_FONTS`, the fonts package the devshell sets, so the harness never runs nix. After an edit to `nix/fonts/`, leave and enter the devshell again, then relaunch.
+- After an edit to `DESIGN.md`, `obsidian/theme/src/`, a `--snippet` file, or a `--plugin` source such as `obsidian/sequence-plugin/`, run `obs sync`. It loads the edit into the live run and prints `SYNCED`. Notes are not synced, so relaunch to pick up an edited fixture note.
 
 ## Doctor
 
@@ -109,7 +110,7 @@ obs joins --scheme light|dark [--view reading|live] [--mobile]
 `joins` reads painted pixels where a stroke meets a mark that has no box: a pseudo-element, a gradient, or a mask. It fails a join whose two sides lie more than 0.5 CSS px apart, and writes a crop of each join.
 
 - `delete-loop`: the strike line of each strikethrough and the foot of the delete loop after it, in `elements-ko` and `elements-en`.
-- `cut`: the top rule and the diagonal of every frame cut at 45°, in `lab-note-ko`, `elements-ko`, `long-note`, and `sequences`. It finds the frames by their `linear-gradient(225deg, …)` layer, so a new cut frame needs no row. A sequence block is measured only in a run with `--plugin obsidian-sequence-plugin`.
+- `cut`: the top rule and the diagonal of every frame cut at 45°, in `lab-note-ko`, `elements-ko`, `long-note`, and `sequences`. It finds the frames by their `linear-gradient(225deg, …)` layer, so a new cut frame needs no row. A sequence block is measured only in a run with `--plugin obsidian/sequence-plugin`.
 
 ### Check editing states
 
@@ -140,7 +141,7 @@ obs seqcheck [--note sequences] [--view reading|live] [--scheme light|dark] \
   [--size <width>x<height>] [--mobile] [--hide-right]
 ```
 
-`seqcheck` needs a run launched with `--plugin obsidian-sequence-plugin`. It checks the block each `fasta`, `dna`, `rna`, and `protein` fence renders against the invariants that `features/sequence-blocks.md` defines. It never writes the system clipboard.
+`seqcheck` needs a run launched with `--plugin obsidian/sequence-plugin`. It checks the block each `fasta`, `dna`, `rna`, and `protein` fence renders against the invariants that `features/sequence-blocks.md` defines. It never writes the system clipboard.
 
 It prints the whole report as JSON first, so read the last lines: one `FAIL block <n> <language>: <invariant>: <reason>` line per failure, then the report path and the verdict. The reason holds what was measured, without the rule. A fence with no rendered block fails as `rendered`.
 
