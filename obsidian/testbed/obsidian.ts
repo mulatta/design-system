@@ -68,11 +68,70 @@ function runDirFor(run: string): string {
 	return join(verifyRoot, run);
 }
 
+function jsonObject(text: string, file: string): object {
+	let value: unknown;
+	try {
+		value = JSON.parse(text);
+	} catch (error) {
+		fail(`${file} is not JSON: ${error}`);
+	}
+	if (typeof value !== "object" || value === null)
+		fail(`${file} does not hold a JSON object`);
+	return value;
+}
+
+function field<T>(
+	o: object,
+	key: string,
+	is: (value: unknown) => value is T,
+	file: string,
+): T {
+	const value: unknown = Reflect.get(o, key);
+	if (!is(value))
+		fail(`${file}: ${key} is ${JSON.stringify(value) ?? "missing"}`);
+	return value;
+}
+
+const isNumber = (value: unknown): value is number => typeof value === "number";
+const isString = (value: unknown): value is string => typeof value === "string";
+const isBoolean = (value: unknown): value is boolean =>
+	typeof value === "boolean";
+const isStrings = (value: unknown): value is string[] =>
+	Array.isArray(value) && value.every(isString);
+const isPlugins = (value: unknown): value is InstalledPlugin[] =>
+	Array.isArray(value) &&
+	value.every(
+		(p: unknown) =>
+			typeof p === "object" &&
+			p !== null &&
+			"dir" in p &&
+			isString(p.dir) &&
+			"id" in p &&
+			isString(p.id),
+	);
+
+function parseRunState(text: string, file: string): RunState {
+	const o = jsonObject(text, file);
+	const take = <T>(key: string, is: (value: unknown) => value is T): T =>
+		field(o, key, is, file);
+	return {
+		pid: take("pid", isNumber),
+		port: take("port", isNumber),
+		runDir: take("runDir", isString),
+		vault: take("vault", isString),
+		theme: take("theme", isString),
+		snippets: take("snippets", isStrings),
+		plugins: "plugins" in o ? take("plugins", isPlugins) : [],
+		hidden: take("hidden", isBoolean),
+		startedAt: take("startedAt", isString),
+	};
+}
+
 function readState(run: string): RunState {
 	const file = join(runDirFor(run), "run.json");
 	if (!existsSync(file))
 		fail(`no run named "${run}" (missing ${file}); launch first`);
-	return { plugins: [], ...JSON.parse(readFileSync(file, "utf8")) } as RunState;
+	return parseRunState(readFileSync(file, "utf8"), file);
 }
 
 function alive(pid: number): boolean {
@@ -82,6 +141,12 @@ function alive(pid: number): boolean {
 	} catch {
 		return false;
 	}
+}
+
+function requireLive(run: string): RunState {
+	const state = readState(run);
+	if (!alive(state.pid)) fail(`run "${run}" is not live; launch it again`);
+	return state;
 }
 
 function freePort(): Promise<number> {
@@ -220,7 +285,12 @@ function pluginFiles(dir: string): {
 	if (!existsSync(manifestPath))
 		fail(`${dir} is not an Obsidian plugin: manifest.json is missing`);
 	const manifest = readFileSync(manifestPath, "utf8");
-	const { id } = JSON.parse(manifest) as { id: string };
+	const id = field(
+		jsonObject(manifest, manifestPath),
+		"id",
+		isString,
+		manifestPath,
+	);
 	const [main] = buildSync({
 		...pluginBuild,
 		entryPoints: [join(dir, "src", "main.ts")],
@@ -315,9 +385,7 @@ async function sync(args: string[]): Promise<void> {
 		args,
 		options: { run: runOption },
 	});
-	const state = readState(values.run);
-	if (!alive(state.pid))
-		fail(`run "${values.run}" is not live; launch it again`);
+	const state = requireLive(values.run);
 	if (
 		state.theme !== "wongoji" &&
 		state.snippets.length === 0 &&
@@ -386,7 +454,7 @@ async function launch(args: string[]): Promise<void> {
 	const runDir = runDirFor(values.run);
 	const stateFile = join(runDir, "run.json");
 	if (existsSync(stateFile)) {
-		const old = JSON.parse(readFileSync(stateFile, "utf8")) as RunState;
+		const old = parseRunState(readFileSync(stateFile, "utf8"), stateFile);
 		if (alive(old.pid))
 			fail(
 				`run "${values.run}" is already live (pid ${old.pid}); stop it or pick another --run`,
@@ -523,51 +591,53 @@ async function doctor(args: string[]): Promise<void> {
 		options: { run: runOption },
 	});
 	const state = readState(values.run);
-	const report: Record<string, unknown> = {
+	const processAlive = alive(state.pid);
+	const version = await cdpVersion(state.port);
+	const cdp = version ? version["User-Agent"] : null;
+	const inspect = async () => {
+		const { browser, page } = await connect(state);
+		const facts = await page.evaluate(() => {
+			const app = window.app;
+			return {
+				layoutReady: app?.workspace?.layoutReady === true,
+				vaultPath: app?.vault?.adapter?.basePath ?? null,
+				cssTheme: app?.customCss?.theme ?? null,
+				enabledSnippets: [...(app?.customCss?.enabledSnippets ?? [])],
+				enabledPlugins: Object.keys(app?.plugins?.plugins ?? {}),
+				scheme: document.body.classList.contains("theme-dark")
+					? "dark"
+					: "light",
+				windowOpacity: window
+					.require("@electron/remote")
+					.getCurrentWindow()
+					.getOpacity(),
+				notes: app?.vault?.getMarkdownFiles?.().map((f) => f.path) ?? [],
+			};
+		});
+		const errors = await pageErrors(page);
+		await browser.close();
+		return { ...facts, pageErrors: errors };
+	};
+	const seen = processAlive && version ? await inspect() : null;
+	const current = installCurrent(state);
+	const report = {
 		run: values.run,
 		pid: state.pid,
-		processAlive: alive(state.pid),
+		processAlive,
+		cdp,
+		...seen,
+		installCurrent: current,
 	};
-	const version = await cdpVersion(state.port);
-	report.cdp = version ? version["User-Agent"] : null;
-	if (report.processAlive && version) {
-		const { browser, page } = await connect(state);
-		Object.assign(
-			report,
-			await page.evaluate(() => {
-				const app = window.app;
-				return {
-					layoutReady: app?.workspace?.layoutReady === true,
-					vaultPath: app?.vault?.adapter?.basePath ?? null,
-					cssTheme: app?.customCss?.theme ?? null,
-					enabledSnippets: [...(app?.customCss?.enabledSnippets ?? [])],
-					enabledPlugins: Object.keys(app?.plugins?.plugins ?? {}),
-					scheme: document.body.classList.contains("theme-dark")
-						? "dark"
-						: "light",
-					windowOpacity: window
-						.require("@electron/remote")
-						.getCurrentWindow()
-						.getOpacity(),
-					notes: app?.vault?.getMarkdownFiles?.().map((f) => f.path) ?? [],
-				};
-			}),
-		);
-		report.pageErrors = await pageErrors(page);
-		await browser.close();
-	}
-	report.installCurrent = installCurrent(state);
-	const enabled = (report.enabledPlugins ?? []) as string[];
 	const ok =
-		report.processAlive === true &&
-		typeof report.cdp === "string" &&
-		(report.cdp as string).includes("obsidian") &&
-		report.layoutReady === true &&
-		report.vaultPath === state.vault &&
-		(state.theme !== "wongoji" || report.cssTheme === "Wongoji") &&
-		state.plugins.every((p) => enabled.includes(p.id)) &&
-		(report.pageErrors as string[]).length === 0 &&
-		report.installCurrent === true;
+		processAlive &&
+		typeof cdp === "string" &&
+		cdp.includes("obsidian") &&
+		seen?.layoutReady === true &&
+		seen.vaultPath === state.vault &&
+		(state.theme !== "wongoji" || seen.cssTheme === "Wongoji") &&
+		state.plugins.every((p) => seen.enabledPlugins.includes(p.id)) &&
+		seen.pageErrors.length === 0 &&
+		current;
 	console.log(JSON.stringify({ ok, ...report }, null, 2));
 	if (!ok) process.exit(1);
 }
@@ -659,7 +729,11 @@ async function prepare(
 			return { note: file.path };
 		}, o)
 		.then(async (result) => {
-			if ("note" in result) await openPanel(page, o.open);
+			if ("note" in result) {
+				if (!isPanel(o.open))
+					fail(`unknown --open ${o.open} (${Object.keys(panels).join("|")})`);
+				await openPanel(page, o.open);
+			}
 			return result;
 		});
 }
@@ -680,9 +754,7 @@ function isPanel(value: string): value is Panel {
 	return Object.hasOwn(panels, value);
 }
 
-async function openPanel(page: Page, open: string): Promise<void> {
-	if (!isPanel(open))
-		fail(`unknown --open ${open} (${Object.keys(panels).join("|")})`);
+async function openPanel(page: Page, open: Panel): Promise<void> {
 	const panel = panels[open];
 	if (!panel) return;
 	const shown = () =>
@@ -727,16 +799,17 @@ async function settingsPage(
 	return settings ?? null;
 }
 
-function checkShotOptions(v: {
-	view: string;
-	scheme: string;
-	scroll: string;
-	open: string;
-}): void {
+function checkScheme(scheme: string): void {
+	if (!["light", "dark"].includes(scheme))
+		fail(`unknown --scheme ${scheme} (light|dark)`);
+}
+
+function checkShotOptions<
+	T extends { view: string; scheme: string; scroll: string; open: string },
+>(v: T): asserts v is T & { open: Panel } {
 	if (!["reading", "live", "source"].includes(v.view))
 		fail(`unknown --view ${v.view} (reading|live|source)`);
-	if (!["light", "dark"].includes(v.scheme))
-		fail(`unknown --scheme ${v.scheme} (light|dark)`);
+	checkScheme(v.scheme);
 	if (!isPanel(v.open))
 		fail(`unknown --open ${v.open} (${Object.keys(panels).join("|")})`);
 	if (!/^\d+$/.test(v.scroll)) fail(`bad --scroll ${v.scroll} (pixels)`);
@@ -758,9 +831,7 @@ async function shot(args: string[]): Promise<void> {
 			out: { type: "string" },
 		},
 	});
-	const state = readState(values.run);
-	if (!alive(state.pid))
-		fail(`run "${values.run}" is not live; launch it again`);
+	const state = requireLive(values.run);
 	checkShotOptions(values);
 	const { width, height } = screenFor(values.mobile, values.size);
 	const { browser, page } = await connect(state);
@@ -801,8 +872,8 @@ async function shot(args: string[]): Promise<void> {
 				target: Number(values.scroll),
 				selector:
 					values.view === "reading"
-						? ".markdown-preview-view"
-						: ".markdown-source-view .cm-scroller",
+						? scroller.reading
+						: `.markdown-source-view ${scroller.live}`,
 			},
 			{ timeout: 10000, polling: 250 },
 		)
@@ -868,13 +939,14 @@ const mobileOnly: Layout[] = ["mobile"];
 const leaf = ".workspace-leaf.mod-active";
 const reading = `${leaf} .markdown-reading-view`;
 const live = `${leaf} .markdown-source-view.is-live-preview`;
+const scroller = {
+	reading: ".markdown-preview-view",
+	live: ".cm-scroller",
+} satisfies Record<View, string>;
 const inNote = (selector: string): Where => ({
 	reading: `${reading} ${selector}`,
 	live: `${live} ${selector}`,
 });
-
-const selectorIn = (where: Where, view: View): string | undefined =>
-	typeof where === "string" ? where : where[view];
 
 const runsOn = (row: { on?: Layout[] }, layout: Layout): boolean =>
 	(row.on ?? ["desktop"]).includes(layout);
@@ -886,7 +958,8 @@ const placed = <T extends { on?: Layout[] }>(
 	layout: Layout,
 ): { row: T; selector: string }[] =>
 	rows.flatMap((row) => {
-		const selector = selectorIn(where(row), view);
+		const at = where(row);
+		const selector = typeof at === "string" ? at : at[view];
 		return selector !== undefined && runsOn(row, layout)
 			? [{ row, selector }]
 			: [];
@@ -900,12 +973,15 @@ function screenFor(mobile: boolean, size?: string) {
 	return { layout, mobile, width: Number(match[1]), height: Number(match[2]) };
 }
 
+function isView(value: string): value is View {
+	return value === "reading" || value === "live";
+}
+
 function placeFor(view: string, mobile: boolean, size?: string) {
-	if (view !== "reading" && view !== "live")
-		fail(`unknown --view ${view} (reading|live)`);
+	if (!isView(view)) fail(`unknown --view ${view} (reading|live)`);
 	return {
 		...screenFor(mobile, size),
-		view: view as View,
+		view,
 		tag: mobile ? `${view}-mobile` : view,
 	};
 }
@@ -983,7 +1059,7 @@ const parts: Part[] = [
 	{
 		id: "view-header",
 		note: "lab-note-ko",
-		root: ".mod-root .workspace-leaf.mod-active .view-header",
+		root: `.mod-root ${leaf} .view-header`,
 		pad: [0, 0, 0, 0],
 		measure: {
 			back: ".view-header-nav-buttons .clickable-icon",
@@ -1245,8 +1321,7 @@ async function compare(args: string[]): Promise<void> {
 	const results: Record<string, Record<string, Measured | null>> = {};
 	const thrown: string[] = [];
 	for (const run of runs) {
-		const state = readState(run);
-		if (!alive(state.pid)) fail(`run "${run}" is not live; launch it again`);
+		const state = requireLive(run);
 		const { browser, page } = await connect(state);
 		const cdp = await page.context().newCDPSession(page);
 		results[run] = {};
@@ -1361,8 +1436,8 @@ const regions: Region[] = [
 	{
 		id: "note",
 		selector: {
-			reading: `${reading} .markdown-preview-view`,
-			live: `${live} .cm-scroller`,
+			reading: `${reading} ${scroller.reading}`,
+			live: `${live} ${scroller.live}`,
 		},
 		on: everywhere,
 	},
@@ -1540,9 +1615,7 @@ async function layers(args: string[]): Promise<void> {
 		values.mobile,
 	);
 	const here = placed(regions, (r) => r.selector, view, layout);
-	const state = readState(values.run);
-	if (!alive(state.pid))
-		fail(`run "${values.run}" is not live; launch it again`);
+	const state = requireLive(values.run);
 	const { browser, page } = await connect(state);
 	const base = {
 		width,
@@ -1890,9 +1963,7 @@ async function checkJoins(args: string[]): Promise<void> {
 		values.mobile,
 	);
 	const here = placed(joins, (j) => j.root, view, layout);
-	const state = readState(values.run);
-	if (!alive(state.pid))
-		fail(`run "${values.run}" is not live; launch it again`);
+	const state = requireLive(values.run);
 	const outDir = join(
 		verifyRoot,
 		"joins",
@@ -2036,18 +2107,6 @@ type EditCheck = {
 
 const drawsOutline = (o: { style: string; width: number }) =>
 	o.style !== "none" && o.width > 0;
-
-const clickCentre = async (page: Page, selector: string) => {
-	const box = await page.evaluate((s) => {
-		const el = document.querySelector(s) as HTMLElement | null;
-		if (!el) return null;
-		el.scrollIntoView({ block: "center" });
-		const r = el.getBoundingClientRect();
-		return { x: r.x + Math.min(40, r.width / 2), y: r.y + r.height / 2 };
-	}, selector);
-	if (box) await page.mouse.click(box.x, box.y);
-	return box !== null;
-};
 
 const installRing = (page: Page) =>
 	page.evaluate(() => {
@@ -3170,7 +3229,7 @@ const editChecks: EditCheck[] = [
 		id: "property-select",
 		view: "live",
 		on: everywhere,
-		shot: ".workspace-leaf.mod-active .metadata-container",
+		shot: `${leaf} .metadata-container`,
 		run: selectRows,
 	},
 	{
@@ -3347,7 +3406,7 @@ const editChecks: EditCheck[] = [
 		id: "floating-header",
 		view: "reading",
 		on: mobileOnly,
-		shot: ".workspace-leaf.mod-active .view-header",
+		shot: `${leaf} .view-header`,
 		run: floatingHeaderLines,
 	},
 	{
@@ -3420,7 +3479,16 @@ const vaultFiles = (vault: string): Map<string, Buffer> =>
 			.map((name) => [name, readFileSync(join(vault, name))]),
 	);
 
-function restoreVault(vault: string, before: Map<string, Buffer>): string[] {
+async function restoreVault(
+	page: Page,
+	vault: string,
+	before: Map<string, Buffer>,
+): Promise<string[]> {
+	await page.evaluate(async () => {
+		const app = window.app;
+		for (const leaf of app.workspace.getLeavesOfType("markdown"))
+			await leaf.view.save?.();
+	});
 	const now = vaultFiles(vault);
 	const undone: string[] = [];
 	for (const name of now.keys())
@@ -3450,9 +3518,7 @@ async function editcheck(args: string[]): Promise<void> {
 	const suffix = mobile ? `${values.scheme}-mobile` : values.scheme;
 	if (values.scheme !== "light" && values.scheme !== "dark")
 		fail(`--scheme must be light or dark, not ${values.scheme}`);
-	const state = readState(values.run);
-	if (!alive(state.pid))
-		fail(`run "${values.run}" is not live; launch it again`);
+	const state = requireLive(values.run);
 	const before = vaultFiles(state.vault);
 	const { browser, page } = await connect(state);
 	const cdp = await page.context().newCDPSession(page);
@@ -3518,12 +3584,7 @@ async function editcheck(args: string[]): Promise<void> {
 			);
 		}
 	} finally {
-		await page.evaluate(async () => {
-			const app = window.app;
-			for (const leaf of app.workspace.getLeavesOfType("markdown"))
-				await leaf.view.save?.();
-		});
-		undone = restoreVault(state.vault, before);
+		undone = await restoreVault(page, state.vault, before);
 	}
 	await page.keyboard.press("Escape");
 	const thrown = await leave(state, browser, page);
@@ -3744,13 +3805,9 @@ async function seqcheck(args: string[]): Promise<void> {
 			"hide-right": { type: "boolean", default: false },
 		},
 	});
-	if (!["reading", "live"].includes(values.view))
-		fail(`unknown --view ${values.view} (reading|live)`);
-	const state = readState(values.run);
-	if (!alive(state.pid))
-		fail(`run "${values.run}" is not live; launch it again`);
-	checkShotOptions({ ...values, scroll: "0", open: "none" });
-	const { width, height } = screenFor(values.mobile, values.size);
+	const { width, height } = placeFor(values.view, values.mobile, values.size);
+	const state = requireLive(values.run);
+	checkScheme(values.scheme);
 	const { browser, page } = await connect(state);
 	const prepared = await prepare(page, {
 		width,
@@ -5715,9 +5772,7 @@ async function checkPairs(args: string[]): Promise<void> {
 		fail(`--scheme must be light or dark, not ${values.scheme}`);
 	const { mobile, width, height } = screenFor(values.mobile);
 	const suffix = mobile ? `${values.scheme}-mobile` : values.scheme;
-	const state = readState(values.run);
-	if (!alive(state.pid))
-		fail(`run "${values.run}" is not live; launch it again`);
+	const state = requireLive(values.run);
 	const before = vaultFiles(state.vault);
 	const { browser, page } = await connect(state);
 	const found = {} as Record<View, Record<string, PairItem[]>>;
@@ -5769,10 +5824,7 @@ async function checkPairs(args: string[]): Promise<void> {
 			);
 			for (const row of pairs.filter((p) => p.hover)) {
 				const probe = row[view];
-				const root =
-					view === "live"
-						? ".workspace-leaf.mod-active .markdown-source-view.is-live-preview"
-						: ".workspace-leaf.mod-active .markdown-reading-view";
+				const root = view === "live" ? live : reading;
 				const at = `${root} ${probe.at.replaceAll(":hover", "")}`;
 				const target = page
 					.locator(probe.on ? `${at} ${probe.on}` : at)
@@ -5804,12 +5856,7 @@ async function checkPairs(args: string[]): Promise<void> {
 			code[view] = await page.evaluate((view) => window.__wgCode(view), view);
 		}
 	} finally {
-		await page.evaluate(async () => {
-			const app = window.app;
-			for (const leaf of app.workspace.getLeavesOfType("markdown"))
-				await leaf.view.save?.();
-		});
-		undone = restoreVault(state.vault, before);
+		undone = await restoreVault(page, state.vault, before);
 	}
 	await page.setViewportSize({ width, height });
 	await page.keyboard.press("Escape");
@@ -5938,9 +5985,7 @@ async function drive(args: string[]): Promise<void> {
 	const [file, ...rest] = positionals;
 	if (!file) fail("usage: obsidian.ts drive [options] <probe.ts> [args]");
 	const { width, height } = screenFor(values.mobile, values.size);
-	const state = readState(values.run);
-	if (!alive(state.pid))
-		fail(`run "${values.run}" is not live; launch it again`);
+	const state = requireLive(values.run);
 	const module = await import(pathToFileURL(resolve(file)).href);
 	if (typeof module.default !== "function")
 		fail(`${file} has no default export to call`);
@@ -5987,12 +6032,7 @@ async function drive(args: string[]): Promise<void> {
 	} catch (error) {
 		threw = error;
 	}
-	await page.evaluate(async () => {
-		const app = window.app;
-		for (const leaf of app.workspace.getLeavesOfType("markdown"))
-			await leaf.view.save?.();
-	});
-	for (const line of restoreVault(state.vault, before))
+	for (const line of await restoreVault(page, state.vault, before))
 		console.log(`VAULT ${line}`);
 	const thrown = await leave(state, browser, page);
 	if (threw !== undefined)
