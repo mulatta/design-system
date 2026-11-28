@@ -439,6 +439,7 @@ async function launch(args: string[]): Promise<void> {
 			visible: { type: "boolean", default: false },
 		},
 	});
+	const scheme = parseScheme(values.scheme);
 	if (!existsSync(join(repo, "flake.nix")))
 		fail("run from the repository root");
 	const which = spawnSync("sh", ["-c", "command -v obsidian"], {
@@ -480,7 +481,7 @@ async function launch(args: string[]): Promise<void> {
 	}
 
 	const appearance: Record<string, unknown> = {
-		theme: values.scheme === "dark" ? "obsidian" : "moonstone",
+		theme: scheme === "dark" ? "obsidian" : "moonstone",
 		enabledCssSnippets: [] as string[],
 	};
 	if (values.theme === "wongoji") appearance.cssTheme = "Wongoji";
@@ -648,7 +649,7 @@ type Prepare = {
 	mobile: boolean;
 	note: string | null;
 	view: string;
-	scheme: string;
+	scheme: Scheme;
 	open: string;
 	hideRight: boolean;
 };
@@ -799,17 +800,18 @@ async function settingsPage(
 	return settings ?? null;
 }
 
-function checkScheme(scheme: string): void {
-	if (!["light", "dark"].includes(scheme))
-		fail(`unknown --scheme ${scheme} (light|dark)`);
+type Scheme = "light" | "dark";
+
+function parseScheme(value: string): Scheme {
+	if (value === "light" || value === "dark") return value;
+	fail(`--scheme must be light or dark, not ${value}`);
 }
 
 function checkShotOptions<
-	T extends { view: string; scheme: string; scroll: string; open: string },
+	T extends { view: string; scroll: string; open: string },
 >(v: T): asserts v is T & { open: Panel } {
 	if (!["reading", "live", "source"].includes(v.view))
 		fail(`unknown --view ${v.view} (reading|live|source)`);
-	checkScheme(v.scheme);
 	if (!isPanel(v.open))
 		fail(`unknown --open ${v.open} (${Object.keys(panels).join("|")})`);
 	if (!/^\d+$/.test(v.scroll)) fail(`bad --scroll ${v.scroll} (pixels)`);
@@ -831,6 +833,7 @@ async function shot(args: string[]): Promise<void> {
 			out: { type: "string" },
 		},
 	});
+	const scheme = parseScheme(values.scheme);
 	const state = requireLive(values.run);
 	checkShotOptions(values);
 	const { width, height } = screenFor(values.mobile, values.size);
@@ -841,7 +844,7 @@ async function shot(args: string[]): Promise<void> {
 		mobile: values.mobile,
 		note: values.note ?? null,
 		view: values.view,
-		scheme: values.scheme,
+		scheme,
 		open: "none",
 		hideRight: values["hide-right"],
 	});
@@ -891,7 +894,7 @@ async function shot(args: string[]): Promise<void> {
 		join(
 			state.runDir,
 			"shots",
-			`${result.note.replace(/\.md$/, "").replace(/[^\p{L}\p{N}]+/gu, "-")}-${values.view}-${values.scheme}${values.mobile ? "-mobile" : ""}${values.open === "none" ? "" : `-${values.open}`}-${values.scroll}.png`,
+			`${result.note.replace(/\.md$/, "").replace(/[^\p{L}\p{N}]+/gu, "-")}-${values.view}-${scheme}${values.mobile ? "-mobile" : ""}${values.open === "none" ? "" : `-${values.open}`}-${values.scroll}.png`,
 		);
 	const clearSearch = (target: Page) =>
 		target.evaluate(() => {
@@ -1300,6 +1303,7 @@ async function compare(args: string[]): Promise<void> {
 			size: { type: "string" },
 		},
 	});
+	const scheme = parseScheme(values.scheme);
 	const { view, layout, mobile, width, height, tag } = placeFor(
 		values.view,
 		values.mobile,
@@ -1314,7 +1318,7 @@ async function compare(args: string[]): Promise<void> {
 		fail(
 			`no part matches in ${tag}; parts: ${here.map(({ row }) => row.id).join(", ")}`,
 		);
-	const outDir = join(verifyRoot, "compare", tag, values.scheme);
+	const outDir = join(verifyRoot, "compare", tag, scheme);
 	rmSync(outDir, { recursive: true, force: true });
 	mkdirSync(outDir, { recursive: true });
 	const runs = [values.base, values.run];
@@ -1332,7 +1336,7 @@ async function compare(args: string[]): Promise<void> {
 				mobile,
 				note: part.note,
 				view,
-				scheme: values.scheme,
+				scheme,
 				open: "none",
 				hideRight: true,
 			});
@@ -1610,6 +1614,7 @@ async function layers(args: string[]): Promise<void> {
 			threshold: { type: "string", default: "0.025" },
 		},
 	});
+	const scheme = parseScheme(values.scheme);
 	const { view, layout, mobile, width, height, tag } = placeFor(
 		values.view,
 		values.mobile,
@@ -1623,7 +1628,7 @@ async function layers(args: string[]): Promise<void> {
 		mobile,
 		note: values.note,
 		view,
-		scheme: values.scheme,
+		scheme,
 		hideRight: true,
 	};
 	const found: Record<string, RegionStyle | null> = {};
@@ -1643,7 +1648,7 @@ async function layers(args: string[]): Promise<void> {
 
 	const threshold = Number(values.threshold);
 	const lines: string[] = [
-		`regions (${values.run}, ${tag}, ${values.scheme}): background, L, borders`,
+		`regions (${values.run}, ${tag}, ${scheme}): background, L, borders`,
 	];
 	for (const { row: r } of here) {
 		const s = found[r.id];
@@ -1679,7 +1684,7 @@ async function layers(args: string[]): Promise<void> {
 	const outDir = join(verifyRoot, "layers");
 	mkdirSync(outDir, { recursive: true });
 	writeFileSync(
-		join(outDir, `${values.run}-${tag}-${values.scheme}.json`),
+		join(outDir, `${values.run}-${tag}-${scheme}.json`),
 		JSON.stringify(
 			{ view, layout, regions: found, boundaries: pairs },
 			null,
@@ -1956,19 +1961,14 @@ async function checkJoins(args: string[]): Promise<void> {
 			mobile: { type: "boolean", default: false },
 		},
 	});
-	if (values.scheme !== "light" && values.scheme !== "dark")
-		fail(`--scheme must be light or dark, not ${values.scheme}`);
+	const scheme = parseScheme(values.scheme);
 	const { view, layout, mobile, width, height, tag } = placeFor(
 		values.view,
 		values.mobile,
 	);
 	const here = placed(joins, (j) => j.root, view, layout);
 	const state = requireLive(values.run);
-	const outDir = join(
-		verifyRoot,
-		"joins",
-		`${values.run}-${tag}-${values.scheme}`,
-	);
+	const outDir = join(verifyRoot, "joins", `${values.run}-${tag}-${scheme}`);
 	rmSync(outDir, { recursive: true, force: true });
 	mkdirSync(outDir, { recursive: true });
 	const { browser, page } = await connect(state);
@@ -1991,7 +1991,7 @@ async function checkJoins(args: string[]): Promise<void> {
 				mobile,
 				note,
 				view,
-				scheme: values.scheme,
+				scheme,
 				open: "none",
 				hideRight: true,
 			});
@@ -3514,10 +3514,9 @@ async function editcheck(args: string[]): Promise<void> {
 			mobile: { type: "boolean", default: false },
 		},
 	});
+	const scheme = parseScheme(values.scheme);
 	const { layout, mobile, width, height } = screenFor(values.mobile);
-	const suffix = mobile ? `${values.scheme}-mobile` : values.scheme;
-	if (values.scheme !== "light" && values.scheme !== "dark")
-		fail(`--scheme must be light or dark, not ${values.scheme}`);
+	const suffix = mobile ? `${scheme}-mobile` : scheme;
 	const state = requireLive(values.run);
 	const before = vaultFiles(state.vault);
 	const { browser, page } = await connect(state);
@@ -3532,7 +3531,7 @@ async function editcheck(args: string[]): Promise<void> {
 				mobile,
 				note: values.note,
 				view: check.view,
-				scheme: values.scheme,
+				scheme,
 				hideRight: true,
 				open: check.open ?? "none",
 			});
@@ -3805,9 +3804,9 @@ async function seqcheck(args: string[]): Promise<void> {
 			"hide-right": { type: "boolean", default: false },
 		},
 	});
+	const scheme = parseScheme(values.scheme);
 	const { width, height } = placeFor(values.view, values.mobile, values.size);
 	const state = requireLive(values.run);
-	checkScheme(values.scheme);
 	const { browser, page } = await connect(state);
 	const prepared = await prepare(page, {
 		width,
@@ -3815,7 +3814,7 @@ async function seqcheck(args: string[]): Promise<void> {
 		mobile: values.mobile,
 		note: values.note,
 		view: values.view,
-		scheme: values.scheme,
+		scheme,
 		open: "none",
 		hideRight: values["hide-right"],
 	});
@@ -3903,7 +3902,7 @@ async function seqcheck(args: string[]): Promise<void> {
 			.then((h) => h.jsonValue())
 			.catch(() => null);
 
-	const stem = `${values.view}-${values.scheme}-${width}x${height}${values.mobile ? "-mobile" : ""}`;
+	const stem = `${values.view}-${scheme}-${width}x${height}${values.mobile ? "-mobile" : ""}`;
 	const note = readFileSync(join(state.vault, prepared.note), "utf8");
 	const fences = sequenceFences(note);
 	const blocks: Record<string, unknown>[] = [];
@@ -4822,7 +4821,7 @@ async function seqcheck(args: string[]): Promise<void> {
 		run: values.run,
 		note: prepared.note,
 		view: values.view,
-		scheme: values.scheme,
+		scheme,
 		size: `${width}x${height}`,
 		mobile: values.mobile,
 		blocks,
@@ -5768,10 +5767,9 @@ async function checkPairs(args: string[]): Promise<void> {
 			mobile: { type: "boolean", default: false },
 		},
 	});
-	if (values.scheme !== "light" && values.scheme !== "dark")
-		fail(`--scheme must be light or dark, not ${values.scheme}`);
+	const scheme = parseScheme(values.scheme);
 	const { mobile, width, height } = screenFor(values.mobile);
-	const suffix = mobile ? `${values.scheme}-mobile` : values.scheme;
+	const suffix = mobile ? `${scheme}-mobile` : scheme;
 	const state = requireLive(values.run);
 	const before = vaultFiles(state.vault);
 	const { browser, page } = await connect(state);
@@ -5786,7 +5784,7 @@ async function checkPairs(args: string[]): Promise<void> {
 				mobile,
 				note: values.note,
 				view,
-				scheme: values.scheme,
+				scheme,
 				open: "none",
 				hideRight: true,
 			});
@@ -5982,6 +5980,7 @@ async function drive(args: string[]): Promise<void> {
 			"hide-right": { type: "boolean", default: false },
 		},
 	});
+	const scheme = parseScheme(values.scheme);
 	const [file, ...rest] = positionals;
 	if (!file) fail("usage: obsidian.ts drive [options] <probe.ts> [args]");
 	const { width, height } = screenFor(values.mobile, values.size);
@@ -5998,7 +5997,7 @@ async function drive(args: string[]): Promise<void> {
 		mobile: values.mobile,
 		note: values.note ?? null,
 		view: values.view,
-		scheme: values.scheme,
+		scheme,
 		open: "none",
 		hideRight: values["hide-right"],
 	};
