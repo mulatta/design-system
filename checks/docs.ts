@@ -183,7 +183,7 @@ function checkMap() {
 		pair: table("pairs.ts", "pairs"),
 		region: table("obsidian.ts", "regions"),
 		part: table("obsidian.ts", "parts"),
-		join: table("obsidian.ts", "joins"),
+		join: table("joins.ts", "joins"),
 	};
 	sameSet(
 		`${skill}/SKILL.md`,
