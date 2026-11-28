@@ -16,6 +16,7 @@ buildNpmPackage {
     fileset = lib.fileset.unions [
       ../package.json
       ../package-lock.json
+      ../obsidian/sequence-plugin/build.ts
       ../obsidian/sequence-plugin/manifest.json
       ../obsidian/sequence-plugin/styles.css
       ../obsidian/sequence-plugin/tsconfig.json

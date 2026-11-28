@@ -7,7 +7,7 @@
 		"theme:build": "node obsidian/theme/build.ts build/theme.css",
 		"plugin:test": "node --test \"obsidian/sequence-plugin/src/**/*.test.ts\"",
 		"plugin:check": "tsc -p obsidian/sequence-plugin",
-		"plugin:build": "esbuild obsidian/sequence-plugin/src/main.ts --bundle --format=cjs --target=es2022 --external:obsidian --outfile=obsidian/sequence-plugin/main.js",
+		"plugin:build": "node obsidian/sequence-plugin/build.ts",
 		"obsidian": "node obsidian/testbed/obsidian.ts launch --run main --foreground",
 		"obsidian:doctor": "node obsidian/testbed/obsidian.ts doctor --run main",
 		"obsidian:shot": "node obsidian/testbed/obsidian.ts shot --run main",
