@@ -65,6 +65,7 @@
           docs = pkgsFor.${system}.runCommand "docs-check" {
             nativeBuildInputs = [ pkgsFor.${system}.nodejs ];
           } "node ${self}/checks/docs.ts ${self} > $out";
+          typecheck = pkgsFor.${system}.callPackage ./nix/typecheck.nix { };
         }
         // lib.mapAttrs' (name: package: lib.nameValuePair "package-${name}" package) packages.${system}
         // lib.optionalAttrs pkgsFor.${system}.stdenv.hostPlatform.isLinux {
