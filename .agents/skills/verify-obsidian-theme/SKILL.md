@@ -195,13 +195,14 @@ This stops the process group `launch` started for the run and deletes the run's 
 
 ## Helpers
 
-- `obsidian/testbed/obsidian.ts`: the harness's entry point. It dispatches each command and holds `drive`. Type-check the harness with `nix develop -c npm run obsidian:check`, which checks every `.ts` file in `obsidian/testbed/`. The `typecheck` flake check also runs it on every system.
+- `obsidian/testbed/obsidian.ts`: the harness's entry point. It dispatches each command. Type-check the harness with `nix develop -c npm run obsidian:check`, which checks every `.ts` file in `obsidian/testbed/`. The `typecheck` flake check also runs it on every system.
 - `obsidian/testbed/run.ts`: what the commands share. It reads `run.json`, connects to the app and leaves it, prepares a note in a view and scheme, places a row by view and layout, installs the page's element finder and paint reader, restores the vault, and converts a colour to hex and to OKLCH lightness for `layers` and `editcheck`.
 - `obsidian/testbed/lifecycle.ts`: `launch`, `doctor`, `sync`, and `stop`, with the theme, snippet, and plugin install and the teardown they share.
 - `obsidian/testbed/shot.ts`: `shot`, with the check of its view, panel, and scroll options.
 - `obsidian/testbed/compare.ts`: `compare` and its `parts` table, with the part measure and the clip it takes around a part.
 - `obsidian/testbed/layers.ts`: `layers` and its `regions` and `boundaries` tables, with the region style it reads in the page.
 - `obsidian/testbed/joins.ts`: `joins` and its table, with the probe it installs in the page.
+- `obsidian/testbed/drive.ts`: `drive`, which imports a probe module, calls it with the page, the CDP session, and a capture helper, and restores the vault after it.
 - `obsidian/testbed/editcheck.ts`: `editcheck` and its `editChecks` table, with the checks it alone runs.
 - `obsidian/testbed/pairs.ts`: `pairs` and its table, with the probe it installs in the page and the diffs it reports.
 - `obsidian/testbed/seqcheck.ts`: `seqcheck`, with the fence parsing, the badge labels, and the control lookup it alone uses.
