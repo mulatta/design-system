@@ -182,7 +182,7 @@ function checkMap() {
 		row: table("editcheck.ts", "editChecks"),
 		pair: table("pairs.ts", "pairs"),
 		region: table("layers.ts", "regions"),
-		part: table("obsidian.ts", "parts"),
+		part: table("compare.ts", "parts"),
 		join: table("joins.ts", "joins"),
 	};
 	sameSet(
