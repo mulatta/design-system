@@ -102,12 +102,8 @@ const isPlugins = (value: unknown): value is InstalledPlugin[] =>
 	Array.isArray(value) &&
 	value.every(
 		(p: unknown) =>
-			typeof p === "object" &&
-			p !== null &&
-			"dir" in p &&
-			isString(p.dir) &&
-			"id" in p &&
-			isString(p.id),
+			isString(Reflect.get(Object(p), "dir")) &&
+			isString(Reflect.get(Object(p), "id")),
 	);
 
 function parseRunState(text: string, file: string): RunState {
@@ -453,13 +449,17 @@ async function launch(args: string[]): Promise<void> {
 
 	const runDir = runDirFor(values.run);
 	const stateFile = join(runDir, "run.json");
-	if (existsSync(stateFile)) {
-		const old = parseRunState(readFileSync(stateFile, "utf8"), stateFile);
-		if (alive(old.pid))
-			fail(
-				`run "${values.run}" is already live (pid ${old.pid}); stop it or pick another --run`,
-			);
-	}
+	let oldPid: unknown;
+	try {
+		oldPid = Reflect.get(
+			Object(JSON.parse(readFileSync(stateFile, "utf8"))),
+			"pid",
+		);
+	} catch {}
+	if (typeof oldPid === "number" && alive(oldPid))
+		fail(
+			`run "${values.run}" is already live (pid ${oldPid}); stop it or pick another --run`,
+		);
 	const vault = join(runDir, "vault");
 	const data = join(runDir, "data");
 	rmSync(vault, { recursive: true, force: true });
