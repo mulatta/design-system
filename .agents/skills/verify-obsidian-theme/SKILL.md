@@ -195,7 +195,8 @@ This stops the process group `launch` started for the run and deletes the run's 
 
 ## Helpers
 
-- `obsidian/testbed/obsidian.ts`: the harness. Type-check it with `nix develop -c npm run obsidian:check`. The `typecheck` flake check also runs it on every system.
+- `obsidian/testbed/obsidian.ts`: the harness. Type-check it with `nix develop -c npm run obsidian:check`, which checks every `.ts` file in `obsidian/testbed/`. The `typecheck` flake check also runs it on every system.
+- `obsidian/testbed/page.d.ts`: the types of the globals the harness installs in the Obsidian window and of the private Obsidian API it reads. A function passed to `page.evaluate` reaches the window as source text, so it may name these types but no value from outside its own body.
 - `nix/typecheck.nix`: the `typecheck` flake check. It runs `obsidian:check` and `docs:typecheck` and fails on any type error.
 - `nix/obsidian-e2e.nix`: the `obsidian-e2e` flake check on Linux. It sets `WONGOJI_FONTS` as the devshell does, launches with `--visible` and the sequence plugin under Xvfb at 192 dpi, so the device pixel ratio is 2 as on a Retina screen, and fails unless `doctor`, `seqcheck`, and `editcheck`, `pairs` and `joins` in both schemes, desktop and `--mobile`, pass. `shot`, `compare`, and `layers` give no verdict and stay local.
 - `obsidian/testbed/notes/*.md`: the notes every run starts from.

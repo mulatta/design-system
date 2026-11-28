@@ -25,6 +25,19 @@ import {
 } from "playwright-core";
 import { options as pluginBuild } from "../sequence-plugin/build.ts";
 import { buildTheme } from "../theme/build.ts";
+import type {
+	Band,
+	Box,
+	CodeBlock,
+	CodeSpan,
+	JoinKind,
+	JoinSite,
+	Measured,
+	PairItem,
+	PairProbe,
+	PairRow,
+	Rgba,
+} from "./page.d.ts";
 
 const testbed = dirname(fileURLToPath(import.meta.url));
 const repo = process.cwd();
@@ -95,7 +108,7 @@ async function cdpVersion(
 }
 
 const recordErrors = () => {
-	const w = window as any;
+	const w = window;
 	if (w.__wgErrors) return;
 	const seen: string[] = [];
 	w.__wgErrors = seen;
@@ -115,7 +128,7 @@ const recordErrors = () => {
 };
 
 const pageErrors = (page: Page): Promise<string[]> =>
-	page.evaluate(() => [...((window as any).__wgErrors ?? [])]);
+	page.evaluate(() => [...(window.__wgErrors ?? [])]);
 
 const seenAtConnect = new WeakMap<Page, number>();
 
@@ -240,7 +253,7 @@ function installPlugins(vault: string, dirs: string[]): InstalledPlugin[] {
 async function startPlugins(page: Page, ids: string[]): Promise<void> {
 	if (ids.length === 0) return;
 	await page.evaluate(async (ids) => {
-		const plugins = (window as any).app.plugins;
+		const plugins = window.app.plugins;
 		await plugins.setEnable(true);
 		await plugins.loadManifests();
 		for (const id of ids) {
@@ -250,9 +263,7 @@ async function startPlugins(page: Page, ids: string[]): Promise<void> {
 	}, ids);
 	await page.waitForFunction(
 		(ids) =>
-			ids.every(
-				(id) => (window as any).app.plugins.plugins[id]?._loaded === true,
-			),
+			ids.every((id) => window.app.plugins.plugins[id]?._loaded === true),
 		ids,
 		{ timeout: 15000, polling: 250 },
 	);
@@ -286,7 +297,7 @@ function installCurrent(state: RunState): boolean {
 
 async function conceal(page: Page): Promise<void> {
 	await page.evaluate(() => {
-		const remote = (window as any).require("@electron/remote");
+		const remote = window.require("@electron/remote");
 		for (const win of remote.BrowserWindow.getAllWindows()) {
 			win.webContents.setBackgroundThrottling(false);
 			win.setOpacity(0);
@@ -342,7 +353,7 @@ async function sync(args: string[]): Promise<void> {
 		fail(`Obsidian did not reload the synced plugins: ${error}`);
 	});
 	await page.evaluate(() => {
-		(window as any).__wgErrors.length = 0;
+		window.__wgErrors.length = 0;
 	});
 	if (state.hidden) await conceal(page);
 	await browser.close();
@@ -476,7 +487,7 @@ async function launch(args: string[]): Promise<void> {
 		const { browser, page } = await connect(state);
 		if (state.hidden) await conceal(page);
 		await page.waitForFunction(
-			() => (window as any).app?.workspace?.layoutReady === true,
+			() => window.app?.workspace?.layoutReady === true,
 			null,
 			{ timeout: 60000 },
 		);
@@ -524,7 +535,7 @@ async function doctor(args: string[]): Promise<void> {
 		Object.assign(
 			report,
 			await page.evaluate(() => {
-				const app = (window as any).app;
+				const app = window.app;
 				return {
 					layoutReady: app?.workspace?.layoutReady === true,
 					vaultPath: app?.vault?.adapter?.basePath ?? null,
@@ -534,14 +545,11 @@ async function doctor(args: string[]): Promise<void> {
 					scheme: document.body.classList.contains("theme-dark")
 						? "dark"
 						: "light",
-					windowOpacity: (window as any)
+					windowOpacity: window
 						.require("@electron/remote")
 						.getCurrentWindow()
-						.getOpacity() as number,
-					notes:
-						app?.vault
-							?.getMarkdownFiles?.()
-							.map((f: { path: string }) => f.path) ?? [],
+						.getOpacity(),
+					notes: app?.vault?.getMarkdownFiles?.().map((f) => f.path) ?? [],
 				};
 			}),
 		);
@@ -581,19 +589,17 @@ async function prepare(
 ): Promise<{ note: string } | { error: string }> {
 	const { width, height } = o;
 	await page.setViewportSize({ width, height });
-	const isMobile = await page.evaluate(
-		() => (window as any).app.isMobile === true,
-	);
+	const isMobile = await page.evaluate(() => window.app.isMobile === true);
 	if (isMobile !== o.mobile) {
 		const before = await pageErrors(page);
 		await Promise.all([
 			page.waitForEvent("load", { timeout: 60000 }),
 			page.evaluate((m) => {
-				setTimeout(() => (window as any).app.emulateMobile(m), 0);
+				setTimeout(() => window.app.emulateMobile(m), 0);
 			}, o.mobile),
 		]);
 		await page.waitForFunction(
-			() => (window as any).app?.workspace?.layoutReady === true,
+			() => window.app?.workspace?.layoutReady === true,
 			null,
 			{
 				timeout: 60000,
@@ -602,16 +608,16 @@ async function prepare(
 		await page.setViewportSize({ width, height });
 		await page.evaluate(recordErrors);
 		await page.evaluate((b) => {
-			(window as any).__wgErrors.unshift(...b);
+			window.__wgErrors.unshift(...b);
 		}, before);
 	}
 	await page.keyboard.press("Escape");
 	return page
 		.evaluate(async (o) => {
-			const app = (window as any).app;
-			const files = (
-				app.vault.getMarkdownFiles() as { basename: string; path: string }[]
-			).sort((a, b) => a.path.localeCompare(b.path));
+			const app = window.app;
+			const files = app.vault
+				.getMarkdownFiles()
+				.sort((a, b) => a.path.localeCompare(b.path));
 			const file = o.note
 				? files.find(
 						(f) =>
@@ -650,7 +656,7 @@ async function prepare(
 				".workspace-split.mod-right-split",
 			) as HTMLElement | null;
 			if (right) right.style.display = o.hideRight ? "none" : "";
-			return { note: file.path as string };
+			return { note: file.path };
 		}, o)
 		.then(async (result) => {
 			if ("note" in result) await openPanel(page, o.open);
@@ -686,7 +692,7 @@ async function openPanel(page: Page, open: string): Promise<void> {
 		);
 	for (let attempt = 0; attempt < 3; attempt++) {
 		await page.evaluate(
-			(id) => (window as any).app.commands.executeCommandById(id),
+			(id) => window.app.commands.executeCommandById(id),
 			panel.command,
 		);
 		if (!panel.shown) return;
@@ -773,7 +779,7 @@ async function shot(args: string[]): Promise<void> {
 		fail(String(result.error));
 	}
 	await page.evaluate(() => {
-		(window as any).__wgScrollSettled = 0;
+		window.__wgScrollSettled = 0;
 	});
 	await page
 		.waitForFunction(
@@ -782,7 +788,7 @@ async function shot(args: string[]): Promise<void> {
 					`.workspace-leaf.mod-active ${selector}`,
 				) as HTMLElement | null;
 				if (!scroller) return false;
-				const w = window as any;
+				const w = window;
 				if (Math.abs(scroller.scrollTop - target) >= 2) {
 					scroller.scrollTop = target;
 					w.__wgScrollSettled = 0;
@@ -1117,12 +1123,9 @@ const parts: Part[] = [
 	},
 ];
 
-type Box = { x: number; y: number; w: number; h: number };
-type Measured = { root: Box; boxes: Record<string, Box | null> };
-
 const installFind = (page: Page) =>
 	page.evaluate(() => {
-		(window as any).__wgFind = async (selector: string, last = false) => {
+		window.__wgFind = async (selector: string, last = false) => {
 			const visible = () =>
 				[...document.querySelectorAll(selector)].filter((e) =>
 					e.checkVisibility(),
@@ -1153,19 +1156,18 @@ async function measurePart(
 	await installFind(page);
 	return page.evaluate(
 		async ({ p, selector }) => {
-			const root = (await (window as any).__wgFind(
-				selector,
-				p.last,
-			)) as HTMLElement | null;
+			const root = await window.__wgFind(selector, p.last);
 			if (!root) return null;
 			root.scrollIntoView({ block: "center" });
 			await new Promise((r) => setTimeout(r, 400));
-			const box = (r: DOMRect) => ({ x: r.x, y: r.y, w: r.width, h: r.height });
+			const box = (r: DOMRect): Box => ({
+				x: r.x,
+				y: r.y,
+				w: r.width,
+				h: r.height,
+			});
 			const rootRect = root.getBoundingClientRect();
-			const boxes: Record<
-				string,
-				{ x: number; y: number; w: number; h: number } | null
-			> = {};
+			const boxes: Measured["boxes"] = {};
 			for (const [label, selector] of Object.entries(p.measure)) {
 				const el = root.querySelector(selector);
 				if (!el) {
@@ -1422,7 +1424,6 @@ const boundaries: [string, string][] = [
 	["note", "palette"],
 ];
 
-type Rgba = [number, number, number, number];
 type Side = { width: number; color: Rgba } | null;
 type RegionStyle = {
 	background: Rgba;
@@ -1459,7 +1460,7 @@ const installPaint = (page: Page) =>
 		const probe = document
 			.createElement("canvas")
 			.getContext("2d") as CanvasRenderingContext2D;
-		const parse = (css: string): [number, number, number, number] => {
+		const parse = (css: string): Rgba => {
 			probe.clearRect(0, 0, 1, 1);
 			probe.fillStyle = "#000";
 			probe.fillStyle = css;
@@ -1467,22 +1468,18 @@ const installPaint = (page: Page) =>
 			const [r, g, b, a] = probe.getImageData(0, 0, 1, 1).data;
 			return [r, g, b, a / 255];
 		};
-		const over = (
-			top: number[],
-			under: number[],
-		): [number, number, number, number] => {
+		const over = (top: Rgba, under: Rgba): Rgba => {
 			const a = top[3];
-			return [0, 1, 2]
-				.map((i) => top[i] * a + under[i] * (1 - a))
-				.concat(1) as [number, number, number, number];
+			const mix = (i: number) => top[i] * a + under[i] * (1 - a);
+			return [mix(0), mix(1), mix(2), 1];
 		};
-		const w = window as any;
+		const w = window;
 		w.__wgParse = parse;
 		w.__wgOver = over;
 		w.__wgGround = (el: Element) => {
 			const chain: Element[] = [];
 			for (let e: Element | null = el; e; e = e.parentElement) chain.push(e);
-			let bg: number[] = [255, 255, 255, 1];
+			let bg: Rgba = [255, 255, 255, 1];
 			for (const e of chain.reverse()) {
 				const c = parse(getComputedStyle(e).backgroundColor);
 				if (c[3] > 0) bg = over(c, bg);
@@ -1498,10 +1495,10 @@ async function readRegion(
 	await installFind(page);
 	await installPaint(page);
 	return page.evaluate(async (sel) => {
-		const w = window as any;
-		const el = (await w.__wgFind(sel)) as HTMLElement | null;
+		const w = window;
+		const el = await w.__wgFind(sel);
 		if (!el) return null;
-		const parse = w.__wgParse as (css: string) => Rgba;
+		const parse = w.__wgParse;
 		const cs = getComputedStyle(el);
 		const side = (name: string) => {
 			const width = Number.parseFloat(
@@ -1513,7 +1510,7 @@ async function readRegion(
 			return color[3] === 0 ? null : { width, color };
 		};
 		return {
-			background: w.__wgGround(el) as Rgba,
+			background: w.__wgGround(el),
 			own: parse(cs.backgroundColor),
 			sides: {
 				top: side("top"),
@@ -1620,8 +1617,6 @@ async function layers(args: string[]): Promise<void> {
 	if (thrown.length > 0) process.exit(1);
 }
 
-type JoinKind = "cut" | "mark";
-
 type Join = { id: string; notes: string[]; root: Where; on?: Layout[] } & (
 	| { kind: "mark"; colour: string }
 	| { kind: "cut" }
@@ -1644,19 +1639,6 @@ const joins: Join[] = [
 		kind: "cut",
 	},
 ];
-
-type Band = { top: number; bottom: number };
-type JoinSite = {
-	key: string;
-	label: string;
-	colour: string;
-	join: number;
-	before: [number, number];
-	after: [number, number];
-	top: number;
-	bottom: number;
-	slope: number;
-};
 
 const installJoins = (page: Page) =>
 	page.evaluate(() => {
@@ -1709,7 +1691,10 @@ const installJoins = (page: Page) =>
 			[...document.querySelectorAll<HTMLElement>(selector)]
 				.filter((el) => getComputedStyle(el, "::after").content !== "none")
 				.map((el) => ({ el, box: null, colour, cut: 0 }));
-		const locate = (kind: JoinKind, { el, box, colour, cut }: Frame) => {
+		const locate = (
+			kind: JoinKind,
+			{ el, box, colour, cut }: Frame,
+		): Omit<JoinSite, "key"> => {
 			const probe = document.createElement("span");
 			probe.style.color = colour;
 			el.append(probe);
@@ -1759,7 +1744,7 @@ const installJoins = (page: Page) =>
 				slope: 1,
 			};
 		};
-		(window as any).__wgJoinNext = async (
+		window.__wgJoinNext = async (
 			selector: string,
 			kind: JoinKind,
 			colour: string,
@@ -1794,7 +1779,7 @@ const installJoins = (page: Page) =>
 				if (scroller.scrollTop === before) return null;
 			}
 		};
-		(window as any).__wgJoinBands = async (
+		window.__wgJoinBands = async (
 			data: string,
 			clip: { x: number; y: number; width: number },
 			site: JoinSite,
@@ -1944,15 +1929,15 @@ async function checkJoins(args: string[]): Promise<void> {
 			await installJoins(page);
 			const seen: string[] = [];
 			for (;;) {
-				const site = (await page.evaluate(
-					([s, k, c, seen]) => (window as any).__wgJoinNext(s, k, c, seen),
+				const site = await page.evaluate(
+					([s, k, c, seen]) => window.__wgJoinNext(s, k, c, seen),
 					[
 						selector,
 						row.kind,
 						row.kind === "mark" ? row.colour : "",
 						seen,
 					] as const,
-				)) as JoinSite | null;
+				);
 				if (!site) break;
 				seen.push(site.key);
 				const x = Math.max(
@@ -1980,10 +1965,10 @@ async function checkJoins(args: string[]): Promise<void> {
 					`${row.id}-${note.replace("/", "-")}-${seen.length}.png`,
 				);
 				writeFileSync(shot, Buffer.from(data, "base64"));
-				const { before, after } = (await page.evaluate(
-					([d, c, s]) => (window as any).__wgJoinBands(d, c, s),
+				const { before, after } = await page.evaluate(
+					([d, c, s]) => window.__wgJoinBands(d, c, s),
 					[data, clip, site] as const,
-				)) as { before: Band | null; after: Band | null };
+				);
 				const deltas = joinEdges[row.kind].map((edge) =>
 					before && after ? after[edge] - before[edge] : Number.NaN,
 				);
@@ -2066,7 +2051,7 @@ const clickCentre = async (page: Page, selector: string) => {
 
 const installRing = (page: Page) =>
 	page.evaluate(() => {
-		const w = window as any;
+		const w = window;
 		w.__ring = (el: Element) => {
 			const cs = getComputedStyle(el);
 			const outline =
@@ -2100,7 +2085,7 @@ const selectRows = async (page: Page): Promise<Outcome> => {
 		await page.waitForTimeout(150);
 		const row = page.locator(`[data-ring-target="${i}"]`);
 		const rest = await row.evaluate((el) => {
-			const w = window as any;
+			const w = window;
 			const value = el.querySelector(".metadata-property-value");
 			if (!value) return null;
 			el.scrollIntoView({ block: "center" });
@@ -2129,7 +2114,7 @@ const selectRows = async (page: Page): Promise<Outcome> => {
 		if (!rest) continue;
 		const state = () =>
 			row.evaluate((el) => ({
-				ring: (window as any).__ring(el) as string,
+				ring: window.__ring(el),
 				background: getComputedStyle(el).backgroundColor,
 				labelBackground: getComputedStyle(
 					el.querySelector(".metadata-property-key") ?? el,
@@ -2171,7 +2156,7 @@ const selectRows = async (page: Page): Promise<Outcome> => {
 			await page.mouse.move(-10, -10);
 			await page.waitForTimeout(150);
 			await page.evaluate((points) => {
-				const w = window as any;
+				const w = window;
 				w.__wgUnwatch?.();
 				w.__wgForeign = 0;
 				const own = (e: MouseEvent) =>
@@ -2189,7 +2174,7 @@ const selectRows = async (page: Page): Promise<Outcome> => {
 				};
 			}, points);
 			await page.evaluate(async () => {
-				const w = window as any;
+				const w = window;
 				const start = performance.now();
 				do {
 					w.__wgForeign = 0;
@@ -2246,9 +2231,9 @@ const selectRows = async (page: Page): Promise<Outcome> => {
 					`selecting ${rest.key} leaves its background ${rest.background}`,
 				);
 			const foreign = await page.evaluate(() => {
-				const w = window as any;
+				const w = window;
 				w.__wgUnwatch?.();
-				return w.__wgForeign as number;
+				return w.__wgForeign;
 			});
 			if (foreign === 0)
 				measured = {
@@ -2286,7 +2271,12 @@ const selectRows = async (page: Page): Promise<Outcome> => {
 };
 
 const ringsOnClick = async (page: Page, selector: string): Promise<Outcome> => {
-	const clicked: Record<string, unknown>[] = [];
+	const clicked: {
+		focused: string;
+		editable: boolean;
+		rings: string[];
+		fills: string[];
+	}[] = [];
 	let left = 0;
 	let covered = 0;
 	page.setDefaultTimeout(2000);
@@ -2310,7 +2300,7 @@ const ringsOnClick = async (page: Page, selector: string): Promise<Outcome> => {
 			);
 			await installRing(page);
 			await target.evaluate((el) => {
-				const w = window as any;
+				const w = window;
 				w.__before = new WeakMap();
 				for (let e: Element | null = el; e; e = e.parentElement)
 					w.__before.set(e, {
@@ -2352,7 +2342,7 @@ const ringsOnClick = async (page: Page, selector: string): Promise<Outcome> => {
 			await page.waitForTimeout(250);
 			clicked.push(
 				await page.evaluate(() => {
-					const w = window as any;
+					const w = window;
 					const active = document.activeElement as HTMLElement | null;
 					const label = (e: Element) =>
 						`${e.tagName.toLowerCase()}.${[...e.classList].slice(0, 2).join(".")}`;
@@ -2391,8 +2381,8 @@ const ringsOnClick = async (page: Page, selector: string): Promise<Outcome> => {
 	});
 	const problems = clicked.flatMap((c) => [
 		...(c.editable ? [] : [`clicking reached ${c.focused}, not editable text`]),
-		...(c.rings as string[]).map((r) => `clicking ${c.focused} rings ${r}`),
-		...(c.fills as string[]).map((f) => `clicking ${c.focused} fills ${f}`),
+		...c.rings.map((r) => `clicking ${c.focused} rings ${r}`),
+		...c.fills.map((f) => `clicking ${c.focused} fills ${f}`),
 	]);
 	if (clicked.length === 0)
 		return { pass: false, reason: `no visible ${selector}`, facts: {} };
@@ -2893,8 +2883,8 @@ const thumbContrast = 3;
 
 const toggleStates = async (page: Page): Promise<Outcome> => {
 	await installPaint(page);
-	const toggles = (await page.evaluate(() => {
-		const w = window as any;
+	const toggles = await page.evaluate(() => {
+		const w = window;
 		return [
 			...document.querySelectorAll(
 				".mod-settings .checkbox-container:not(.is-disabled)",
@@ -2916,7 +2906,7 @@ const toggleStates = async (page: Page): Promise<Outcome> => {
 				};
 				return { off: state(false), on: state(true) };
 			});
-	})) as Record<"on" | "off", { track: Rgba; thumb: Rgba }>[];
+	});
 	if (toggles.length === 0)
 		return {
 			pass: false,
@@ -2961,7 +2951,7 @@ const embedHover = async (page: Page): Promise<Outcome> => {
 	await cdp.send("DOM.enable");
 	await cdp.send("CSS.enable");
 	await page.evaluate(() => {
-		const w = window as any;
+		const w = window;
 		w.__embedAt = (pos: number) =>
 			[
 				...document.querySelectorAll(
@@ -2989,8 +2979,8 @@ const embedHover = async (page: Page): Promise<Outcome> => {
 	};
 	const measure = (pos: number) =>
 		page.evaluate(async (pos) => {
-			const w = window as any;
-			const el = w.__embedAt(pos) as HTMLElement | null;
+			const w = window;
+			const el = w.__embedAt(pos);
 			if (!el) return null;
 			const r1 = (n: number) => Math.round(n * 10) / 10;
 			const name = (e: Element) =>
@@ -3022,7 +3012,7 @@ const embedHover = async (page: Page): Promise<Outcome> => {
 			)
 				chain.push(e);
 			const rings = chain
-				.map((e) => [name(e), w.__ring(e) as string])
+				.map((e) => [name(e), w.__ring(e)])
 				.filter(([, ring]) => ring)
 				.map(([e, ring]) => `${e} ${ring}`);
 			const f = frame.getBoundingClientRect();
@@ -3063,7 +3053,7 @@ const embedHover = async (page: Page): Promise<Outcome> => {
 	const failed = new Set<number>();
 	for (let y = 0; ; ) {
 		const view = await page.evaluate(async (y) => {
-			const w = window as any;
+			const w = window;
 			const sc = document.querySelector(
 				".workspace-leaf.mod-active .cm-scroller",
 			) as HTMLElement;
@@ -3081,7 +3071,7 @@ const embedHover = async (page: Page): Promise<Outcome> => {
 						const r = el.getBoundingClientRect();
 						return r.height > 0 && r.bottom > box.top && r.top < box.bottom;
 					})
-					.map((el) => cm.posAtDOM(el) as number),
+					.map((el) => cm.posAtDOM(el)),
 				next: y + sc.clientHeight * 0.7,
 				end: y >= sc.scrollHeight - sc.clientHeight,
 			};
@@ -3090,7 +3080,7 @@ const embedHover = async (page: Page): Promise<Outcome> => {
 			if (seen.has(pos)) continue;
 			seen.add(pos);
 			await page.evaluate(async (pos) => {
-				(window as any).__embedAt(pos)?.scrollIntoView({ block: "center" });
+				window.__embedAt(pos)?.scrollIntoView({ block: "center" });
 				await new Promise((r) => setTimeout(r, 250));
 			}, pos);
 			await hoverAll(pos, true);
@@ -3129,7 +3119,7 @@ const embedHover = async (page: Page): Promise<Outcome> => {
 		await page.evaluate(async (pos) => {
 			for (const el of document.querySelectorAll("[data-embed-hover-shot]"))
 				el.removeAttribute("data-embed-hover-shot");
-			const el = (window as any).__embedAt(pos) as HTMLElement | null;
+			const el = window.__embedAt(pos);
 			el?.setAttribute("data-embed-hover-shot", "");
 			el?.scrollIntoView({ block: "center" });
 			await new Promise((r) => setTimeout(r, 250));
@@ -3374,7 +3364,7 @@ const editChecks: EditCheck[] = [
 		shot: ".cm-line.cm-active",
 		run: async (page) => {
 			const m = await page.evaluate(async () => {
-				const editor = (window as any).app.workspace.activeLeaf.view.editor;
+				const editor = window.app.workspace.activeLeaf.view.editor;
 				const lines: string[] = editor.getValue().split("\n");
 				const fence = lines.findIndex((l) => /^```\S/.test(l));
 				if (fence < 0) return null;
@@ -3529,7 +3519,7 @@ async function editcheck(args: string[]): Promise<void> {
 		}
 	} finally {
 		await page.evaluate(async () => {
-			const app = (window as any).app;
+			const app = window.app;
 			for (const leaf of app.workspace.getLeavesOfType("markdown"))
 				await leaf.view.save?.();
 		});
@@ -3783,17 +3773,19 @@ async function seqcheck(args: string[]): Promise<void> {
 	await cdp.send("DOM.enable");
 	await cdp.send("CSS.enable");
 	await page.evaluate(() => {
-		const w = window as any;
+		const w = window;
 		w.__seqFind = (view: string, line: number): HTMLElement | null => {
 			const v = w.app.workspace.activeLeaf.view;
 			if (view === "reading") {
 				const s = v.previewMode.renderer.sections.find(
-					(s: any) => s.start.line === line,
+					(s) => s.start.line === line,
 				);
-				return s?.el.isConnected ? s.el.querySelector(".seq-block") : null;
+				return s?.el.isConnected
+					? s.el.querySelector<HTMLElement>(".seq-block")
+					: null;
 			}
 			const cm = v.editor.cm;
-			for (const b of cm.contentDOM.querySelectorAll(".seq-block"))
+			for (const b of cm.contentDOM.querySelectorAll<HTMLElement>(".seq-block"))
 				if (cm.state.doc.lineAt(cm.posAtDOM(b)).number - 1 === line) return b;
 			return null;
 		};
@@ -3819,11 +3811,11 @@ async function seqcheck(args: string[]): Promise<void> {
 		w.__seqRestore = (): { writes: string[]; notices: string[] } => {
 			if (w.__seqOwn)
 				Object.defineProperty(navigator.clipboard, "writeText", w.__seqOwn);
-			else delete (navigator.clipboard as any).writeText;
+			else Reflect.deleteProperty(navigator.clipboard, "writeText");
 			const notices = [...document.querySelectorAll(".notice")];
 			for (const n of notices) n.remove();
 			return {
-				writes: w.__seqWrites as string[],
+				writes: w.__seqWrites,
 				notices: notices.map((n) => n.textContent ?? ""),
 			};
 		};
@@ -3832,7 +3824,7 @@ async function seqcheck(args: string[]): Promise<void> {
 		page
 			.waitForFunction(
 				({ view, line, scroll }) => {
-					const w = window as any;
+					const w = window;
 					if (scroll) {
 						const v = w.app.workspace.activeLeaf.view;
 						if (view === "reading") v.previewMode.applyScroll(line);
@@ -3926,7 +3918,7 @@ async function seqcheck(args: string[]): Promise<void> {
 		const m = await page.evaluate(
 			({ view, line }) => {
 				type Box = { x: number; y: number; w: number; h: number };
-				const block = (window as any).__seqFind(view, line) as HTMLElement;
+				const block = window.__seqFind(view, line) as HTMLElement;
 				const r1 = (n: number) => Math.round(n * 10) / 10;
 				const box = (r: DOMRect): Box => ({
 					x: r1(r.x),
@@ -4355,7 +4347,7 @@ async function seqcheck(args: string[]): Promise<void> {
 		);
 		const targets = await page.evaluate(
 			({ view, line }) => {
-				const block = (window as any).__seqFind(view, line) as HTMLElement;
+				const block = window.__seqFind(view, line) as HTMLElement;
 				const r1 = (n: number) => Math.round(n * 10) / 10;
 				return [...block.querySelectorAll(".seq-record")].map((rec) => {
 					const badge = rec.querySelector(":scope > .seq-head > .seq-badge");
@@ -4405,8 +4397,8 @@ async function seqcheck(args: string[]): Promise<void> {
 		const look = (i: number) =>
 			page.evaluate(
 				({ view, line, i }) => {
-					const w = window as any;
-					const block = w.__seqFind(view, line) as HTMLElement | null;
+					const w = window;
+					const block = w.__seqFind(view, line);
 					const badge = block
 						?.querySelectorAll(".seq-record")
 						[i]?.querySelector(":scope > .seq-head > .seq-badge");
@@ -4433,9 +4425,9 @@ async function seqcheck(args: string[]): Promise<void> {
 							(e) => e.textContent ?? "",
 						),
 						focused: document.activeElement === badge,
-						editorFocus: editor ? (editor.hasFocus() as boolean) : null,
-						cursor: editor ? (editor.getCursor().line as number) : null,
-						doc: editor ? (editor.getValue() as string) : null,
+						editorFocus: editor ? editor.hasFocus() : null,
+						cursor: editor ? editor.getCursor().line : null,
+						doc: editor ? editor.getValue() : null,
 					};
 				},
 				{ view: values.view, line: fence.line, i },
@@ -4443,17 +4435,17 @@ async function seqcheck(args: string[]): Promise<void> {
 		const park = async () => {
 			if (!live) return null;
 			return page.evaluate((line) => {
-				const editor = (window as any).app.workspace.activeLeaf.view.editor;
+				const editor = window.app.workspace.activeLeaf.view.editor;
 				editor.focus();
 				editor.setCursor({ line, ch: 0 });
-				return editor.getValue() as string;
+				return editor.getValue();
 			}, proseLine);
 		};
 		const unpark = (doc: string | null) =>
 			doc === null
 				? Promise.resolve()
 				: page.evaluate((doc) => {
-						const editor = (window as any).app.workspace.activeLeaf.view.editor;
+						const editor = window.app.workspace.activeLeaf.view.editor;
 						if (editor.getValue() !== doc) editor.setValue(doc);
 					}, doc);
 		const press = async (
@@ -4463,7 +4455,7 @@ async function seqcheck(args: string[]): Promise<void> {
 		) => {
 			const at = await page.evaluate(
 				({ view, line, i }) => {
-					const block = (window as any).__seqFind(view, line) as HTMLElement;
+					const block = window.__seqFind(view, line) as HTMLElement;
 					const r = block
 						.querySelectorAll(".seq-record")
 						[i]?.querySelector(":scope > .seq-head > .seq-badge")
@@ -4472,7 +4464,7 @@ async function seqcheck(args: string[]): Promise<void> {
 				},
 				{ view: values.view, line: fence.line, i },
 			);
-			await page.evaluate((fail) => (window as any).__seqRecord(fail), fail);
+			await page.evaluate((fail) => window.__seqRecord(fail), fail);
 			let target = "no badge";
 			let held: Awaited<ReturnType<typeof look>> = null;
 			let recorded: { writes: string[]; notices: string[] };
@@ -4489,8 +4481,8 @@ async function seqcheck(args: string[]): Promise<void> {
 				} else if (at) {
 					target = await page.evaluate(
 						({ view, line, i }) => {
-							const badge = (window as any)
-								.__seqFind(view, line)
+							const block = window.__seqFind(view, line) as HTMLElement;
+							const badge = block
 								.querySelectorAll(".seq-record")
 								[i].querySelector(
 									":scope > .seq-head > .seq-badge",
@@ -4510,7 +4502,7 @@ async function seqcheck(args: string[]): Promise<void> {
 				await page.waitForTimeout(250);
 			} finally {
 				held = await look(i);
-				recorded = await page.evaluate(() => (window as any).__seqRestore());
+				recorded = await page.evaluate(() => window.__seqRestore());
 			}
 			return { target, held, ...recorded };
 		};
@@ -4683,7 +4675,7 @@ async function seqcheck(args: string[]): Promise<void> {
 				.findIndex((l) => !/^\s*(>|ORIGIN|\/\/|$)/.test(l));
 		const runCommand = async (line: number) => {
 			const available: boolean | null = await page.evaluate((line) => {
-				const w = window as any;
+				const w = window;
 				const id = "sequence-blocks:copy-sequence-block";
 				w.app.workspace.activeLeaf.view.editor.setCursor({ line, ch: 0 });
 				const available = w.app.commands.findCommand(id)?.checkCallback?.(true);
@@ -4693,7 +4685,7 @@ async function seqcheck(args: string[]): Promise<void> {
 			}, line);
 			await page.waitForTimeout(250);
 			const recorded: { writes: string[]; notices: string[] } =
-				await page.evaluate(() => (window as any).__seqRestore());
+				await page.evaluate(() => window.__seqRestore());
 			return { line: line + 1, available, ...recorded };
 		};
 		const inside = await runCommand(residueLine);
@@ -4789,13 +4781,6 @@ async function seqcheck(args: string[]): Promise<void> {
 	console.log(failed === 0 ? "SEQCHECK ok" : `SEQCHECK fail ${failed}`);
 	if (failed > 0) process.exit(1);
 }
-
-type PairProbe = {
-	at: string;
-	more?: string;
-	on?: string;
-	pseudo?: "::before" | "::after" | "::marker";
-};
 
 type Pair = {
 	id: string;
@@ -5292,14 +5277,10 @@ const pairDiffs: PairDiff[] = [
 	},
 ];
 
-type PairItem = { label: string; values: Record<string, string> };
-type CodeSpan = { to: number; kind: string; style: string };
-type CodeBlock = { language: string; text: string; spans: CodeSpan[] };
-
 const installPairs = (page: Page) =>
 	page.evaluate(() => {
-		const w = window as any;
-		const parse = w.__wgParse as (css: string) => number[];
+		const w = window;
+		const parse = w.__wgParse;
 		const leaf = ".workspace-leaf.mod-active";
 		const rootOf = (view: string) =>
 			document.querySelector(
@@ -5389,20 +5370,7 @@ const installPairs = (page: Page) =>
 		const last = ["border-right", "padding-right", "right"];
 		const top = ["border-top", "padding-top"];
 		const bottom = ["border-bottom", "padding-bottom"];
-		w.__wgPairs = (
-			view: string,
-			rows: {
-				id: string;
-				probe: {
-					at: string;
-					more?: string;
-					on?: string;
-					pseudo?: string;
-				};
-				props: string[];
-				nested?: true;
-			}[],
-		) => {
+		w.__wgPairs = (view: string, rows: readonly PairRow[]) => {
 			const root = rootOf(view);
 			const column = root.querySelector(
 				view === "live" ? ".cm-content" : ".markdown-preview-sizer",
@@ -5461,10 +5429,7 @@ const installPairs = (page: Page) =>
 						: tidy(cs.getPropertyValue(prop));
 				return tidy(cs.getPropertyValue(prop));
 			};
-			const out: Record<
-				string,
-				{ label: string; values: Record<string, string> }[]
-			> = {};
+			const out: Record<string, PairItem[]> = {};
 			for (const row of rows) {
 				const { at, more, on, pseudo } = row.probe;
 				const heads = [...root.querySelectorAll(at)].filter(
@@ -5571,7 +5536,7 @@ const installPairs = (page: Page) =>
 							.map((c) => [c]);
 			return blocks.map((lines) => {
 				let text = "";
-				const spans: { to: number; kind: string; style: string }[] = [];
+				const spans: CodeSpan[] = [];
 				lines.forEach((line, i) => {
 					if (i > 0) text += "\n";
 					const walk = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
@@ -5617,7 +5582,7 @@ async function showWhole(
 ): Promise<void> {
 	const whole = () =>
 		page.evaluate((view) => {
-			const active = (window as any).app.workspace.activeLeaf.view;
+			const active = window.app.workspace.activeLeaf.view;
 			if (view === "live") {
 				const cm = active.editor.cm;
 				cm.scrollDOM.scrollTop = 0;
@@ -5625,9 +5590,7 @@ async function showWhole(
 			}
 			const renderer = active.previewMode.renderer;
 			renderer.previewEl.scrollTop = 0;
-			return (renderer.sections as { el: Element }[]).every(
-				(section) => section.el.isConnected,
-			);
+			return renderer.sections.every((section) => section.el.isConnected);
 		}, view);
 	for (let tall = height; ; tall *= 2) {
 		if (await whole()) {
@@ -5775,10 +5738,10 @@ async function checkPairs(args: string[]): Promise<void> {
 			if ("error" in prepared) fail(prepared.error);
 			if (view === "live") {
 				const parked = await page.evaluate(() => {
-					const editor = (window as any).app.workspace.activeLeaf.view.editor;
+					const editor = window.app.workspace.activeLeaf.view.editor;
 					const line = editor.lastLine();
 					editor.setCursor({ line, ch: 0 });
-					return editor.getLine(line) as string;
+					return editor.getLine(line);
 				});
 				if (parked.trim() !== "")
 					fail(
@@ -5792,8 +5755,8 @@ async function checkPairs(args: string[]): Promise<void> {
 			await page.waitForTimeout(800);
 			await installPaint(page);
 			await installPairs(page);
-			found[view] = (await page.evaluate(
-				([view, rows]) => (window as any).__wgPairs(view, rows),
+			found[view] = await page.evaluate(
+				([view, rows]) => window.__wgPairs(view, rows),
 				[
 					view,
 					pairs.map((p) => ({
@@ -5803,7 +5766,7 @@ async function checkPairs(args: string[]): Promise<void> {
 						nested: p.nested,
 					})),
 				] as const,
-			)) as Record<string, PairItem[]>;
+			);
 			for (const row of pairs.filter((p) => p.hover)) {
 				const probe = row[view];
 				const root =
@@ -5821,8 +5784,8 @@ async function checkPairs(args: string[]): Promise<void> {
 					await page.waitForTimeout(300);
 					if (await page.locator(`${root} ${probe.at}`).count()) break;
 				}
-				const hovered = (await page.evaluate(
-					([view, rows]) => (window as any).__wgPairs(view, rows),
+				const hovered = await page.evaluate(
+					([view, rows]) => window.__wgPairs(view, rows),
 					[
 						view,
 						[
@@ -5834,18 +5797,15 @@ async function checkPairs(args: string[]): Promise<void> {
 							},
 						],
 					] as const,
-				)) as Record<string, PairItem[]>;
+				);
 				found[view][row.id] = hovered[row.id];
 				await page.mouse.move(0, 0);
 			}
-			code[view] = (await page.evaluate(
-				(view) => (window as any).__wgCode(view),
-				view,
-			)) as CodeBlock[];
+			code[view] = await page.evaluate((view) => window.__wgCode(view), view);
 		}
 	} finally {
 		await page.evaluate(async () => {
-			const app = (window as any).app;
+			const app = window.app;
 			for (const leaf of app.workspace.getLeavesOfType("markdown"))
 				await leaf.view.save?.();
 		});
@@ -6028,7 +5988,7 @@ async function drive(args: string[]): Promise<void> {
 		threw = error;
 	}
 	await page.evaluate(async () => {
-		const app = (window as any).app;
+		const app = window.app;
 		for (const leaf of app.workspace.getLeavesOfType("markdown"))
 			await leaf.view.save?.();
 	});
