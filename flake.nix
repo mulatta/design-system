@@ -67,6 +67,11 @@
           } "node ${self}/checks/docs.ts ${self} > $out";
         }
         // lib.mapAttrs' (name: package: lib.nameValuePair "package-${name}" package) packages.${system}
+        // lib.optionalAttrs pkgsFor.${system}.stdenv.hostPlatform.isLinux {
+          obsidian-e2e = pkgsFor.${system}.callPackage ./nix/obsidian-e2e.nix {
+            inherit (packages.${system}) fonts;
+          };
+        }
       );
     };
 }

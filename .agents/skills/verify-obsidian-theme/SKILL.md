@@ -27,6 +27,7 @@ obs launch
 - `launch` writes a fresh vault from `obsidian/testbed/notes/` under `build/verify/<run>/`, so nothing in the vault survives a relaunch.
 - `launch` returns after the line `READY run=<run> pid=<pid> port=<port> vault=<path>`. It prints once the vault is open, the theme is applied, and every plugin has loaded. A launch that fails tears the run down and exits non-zero, so it leaves nothing to clean.
 - The window is invisible. It takes no focus and still paints, so captures work. Do not use `app.hide()` or move it off screen. macOS stops painting such a window and the capture times out. `--visible` keeps it on screen.
+- On Linux the invisible window stops producing frames, and a check that waits for one hangs. Launch with `--visible` there.
 - Options:
   - `--theme wongoji|none`: `none` launches stock Obsidian.
   - `--snippet <file.css>`: repeatable, copied and enabled as a CSS snippet.
@@ -194,6 +195,7 @@ This stops the process group `launch` started for the run and deletes the run's 
 
 ## Helpers
 
-- `obsidian/testbed/obsidian.ts`: the only helper. Type-check it with `nix develop -c npm run obsidian:check`.
+- `obsidian/testbed/obsidian.ts`: the harness. Type-check it with `nix develop -c npm run obsidian:check`.
+- `nix/obsidian-e2e.nix`: the `obsidian-e2e` flake check on Linux. It sets `WONGOJI_FONTS` as the devshell does, launches with `--visible` and the sequence plugin under Xvfb at 192 dpi, so the device pixel ratio is 2 as on a Retina screen, and fails unless `doctor`, `seqcheck`, and `editcheck`, `pairs` and `joins` in both schemes, desktop and `--mobile`, pass. `shot`, `compare`, and `layers` give no verdict and stay local.
 - `obsidian/testbed/notes/*.md`: the notes every run starts from.
 - `features/`: the verification map, one file per feature.
