@@ -22,6 +22,8 @@ import {
 	connect,
 	everywhere,
 	fail,
+	installFind,
+	installPaint,
 	isPanel,
 	type Layout,
 	leaf,
@@ -394,31 +396,6 @@ const parts: Part[] = [
 	},
 ];
 
-const installFind = (page: Page) =>
-	page.evaluate(() => {
-		window.__wgFind = async (selector: string, last = false) => {
-			const visible = () =>
-				[...document.querySelectorAll(selector)].filter((e) =>
-					e.checkVisibility(),
-				);
-			const scroller = [
-				...document.querySelectorAll<HTMLElement>(
-					".workspace-leaf.mod-active .markdown-preview-view, .workspace-leaf.mod-active .cm-scroller",
-				),
-			].find((e) => e.checkVisibility());
-			if (scroller) scroller.scrollTop = 0;
-			let found: Element[] = [];
-			for (let before = -1; scroller?.scrollTop !== before; ) {
-				await new Promise((r) => setTimeout(r, 150));
-				found = visible();
-				if (found.length > 0 || !scroller) break;
-				before = scroller.scrollTop;
-				scroller.scrollTop += scroller.clientHeight * 0.7;
-			}
-			return (last ? found[found.length - 1] : found[0]) ?? null;
-		};
-	});
-
 async function measurePart(
 	page: Page,
 	part: Part,
@@ -725,39 +702,6 @@ function oklchL([r, g, b]: Rgba): number {
 
 const hex = ([r, g, b]: Rgba) =>
 	`#${[r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
-
-const installPaint = (page: Page) =>
-	page.evaluate(() => {
-		const probe = document
-			.createElement("canvas")
-			.getContext("2d") as CanvasRenderingContext2D;
-		const parse = (css: string): Rgba => {
-			probe.clearRect(0, 0, 1, 1);
-			probe.fillStyle = "#000";
-			probe.fillStyle = css;
-			probe.fillRect(0, 0, 1, 1);
-			const [r, g, b, a] = probe.getImageData(0, 0, 1, 1).data;
-			return [r, g, b, a / 255];
-		};
-		const over = (top: Rgba, under: Rgba): Rgba => {
-			const a = top[3];
-			const mix = (i: number) => top[i] * a + under[i] * (1 - a);
-			return [mix(0), mix(1), mix(2), 1];
-		};
-		const w = window;
-		w.__wgParse = parse;
-		w.__wgOver = over;
-		w.__wgGround = (el: Element) => {
-			const chain: Element[] = [];
-			for (let e: Element | null = el; e; e = e.parentElement) chain.push(e);
-			let bg: Rgba = [255, 255, 255, 1];
-			for (const e of chain.reverse()) {
-				const c = parse(getComputedStyle(e).backgroundColor);
-				if (c[3] > 0) bg = over(c, bg);
-			}
-			return bg;
-		};
-	});
 
 async function readRegion(
 	page: Page,

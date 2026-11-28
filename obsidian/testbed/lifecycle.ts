@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import {
+	cpSync,
 	existsSync,
 	mkdirSync,
 	openSync,
@@ -13,27 +14,27 @@ import { createServer } from "node:net";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { buildSync } from "esbuild";
+import type { Page } from "playwright-core";
+import { options as pluginBuild } from "../sequence-plugin/build.ts";
 import { buildTheme } from "../theme/build.ts";
 import {
 	alive,
-	cdpVersion,
 	conceal,
 	connect,
 	fail,
-	installPlugins,
-	installStyles,
+	field,
+	type InstalledPlugin,
+	isString,
+	jsonObject,
 	pageErrors,
 	parseScheme,
-	pluginDir,
-	pluginFiles,
 	type RunState,
 	readState,
 	repo,
 	requireLive,
 	runDirFor,
 	runOption,
-	startPlugins,
-	teardown,
 } from "./run.ts";
 
 const testbed = dirname(fileURLToPath(import.meta.url));
@@ -50,12 +51,121 @@ function freePort(): Promise<number> {
 	});
 }
 
+async function cdpVersion(
+	port: number,
+): Promise<Record<string, string> | null> {
+	try {
+		const res = await fetch(`http://127.0.0.1:${port}/json/version`);
+		return res.ok ? ((await res.json()) as Record<string, string>) : null;
+	} catch {
+		return null;
+	}
+}
+
 function frontmatterWithClasses(note: string, classes: string[]): string {
 	if (classes.length === 0) return note;
 	const list = classes.map((c) => `  - ${c}`).join("\n");
 	if (note.startsWith("---\n"))
 		return note.replace("---\n", `---\ncssclasses:\n${list}\n`);
 	return `---\ncssclasses:\n${list}\n---\n\n${note}`;
+}
+
+function installStyles(
+	vault: string,
+	theme: string,
+	snippetPaths: string[],
+	token: string | null,
+): string[] {
+	const stamp = token ? `\n/* ${token} */\n` : "";
+	if (theme === "wongoji") {
+		const fontsOut = process.env.WONGOJI_FONTS;
+		if (!fontsOut) fail("WONGOJI_FONTS is unset; run inside `nix develop -c`");
+		const dir = join(vault, ".obsidian", "themes", "Wongoji");
+		mkdirSync(dir, { recursive: true });
+		const fonts = readFileSync(
+			join(fontsOut, "share", "design-system", "fonts.css"),
+			"utf8",
+		);
+		const css = buildTheme();
+		writeFileSync(join(dir, "theme.css"), `${fonts}${css}${stamp}`);
+		cpSync(
+			join(repo, "obsidian", "theme", "manifest.json"),
+			join(dir, "manifest.json"),
+		);
+	}
+	const names: string[] = [];
+	if (snippetPaths.length > 0) {
+		const dir = join(vault, ".obsidian", "snippets");
+		mkdirSync(dir, { recursive: true });
+		for (const path of snippetPaths) {
+			const name = basename(path);
+			writeFileSync(join(dir, name), `${readFileSync(path, "utf8")}${stamp}`);
+			names.push(name.replace(/\.css$/, ""));
+		}
+	}
+	return names;
+}
+
+function pluginFiles(dir: string): {
+	id: string;
+	files: Record<string, string>;
+} {
+	const manifestPath = join(dir, "manifest.json");
+	if (!existsSync(manifestPath))
+		fail(`${dir} is not an Obsidian plugin: manifest.json is missing`);
+	const manifest = readFileSync(manifestPath, "utf8");
+	const id = field(
+		jsonObject(manifest, manifestPath),
+		"id",
+		isString,
+		manifestPath,
+	);
+	const [main] = buildSync({
+		...pluginBuild,
+		entryPoints: [join(dir, "src", "main.ts")],
+		write: false,
+	}).outputFiles;
+	const files: Record<string, string> = {
+		"manifest.json": manifest,
+		"main.js": main.text,
+	};
+	const styles = join(dir, "styles.css");
+	if (existsSync(styles)) files["styles.css"] = readFileSync(styles, "utf8");
+	return { id, files };
+}
+
+function pluginDir(vault: string, id: string): string {
+	return join(vault, ".obsidian", "plugins", id);
+}
+
+function installPlugins(vault: string, dirs: string[]): InstalledPlugin[] {
+	return dirs.map((source) => {
+		const { id, files } = pluginFiles(source);
+		const dir = pluginDir(vault, id);
+		mkdirSync(dir, { recursive: true });
+		for (const [name, text] of Object.entries(files))
+			writeFileSync(join(dir, name), text);
+		return { dir: resolve(source), id };
+	});
+}
+
+async function startPlugins(page: Page, ids: string[]): Promise<void> {
+	if (ids.length === 0) return;
+	await page.evaluate(async (ids) => {
+		const plugins = window.app.plugins;
+		await plugins.setEnable(true);
+		await plugins.loadManifests();
+		for (const id of ids) {
+			await plugins.disablePlugin(id);
+			await plugins.enablePluginAndSave(id);
+		}
+	}, ids);
+	await page.waitForFunction(
+		(ids) =>
+			ids.every((id) => window.app.plugins.plugins[id]?._loaded === true),
+		ids,
+		{ timeout: 15000, polling: 250 },
+	);
 }
 
 function installCurrent(state: RunState): boolean {
@@ -357,4 +467,30 @@ export function stop(args: string[]): void {
 		options: { run: runOption },
 	});
 	teardown(values.run, readState(values.run));
+}
+
+function teardown(run: string, state: RunState): void {
+	if (alive(state.pid)) {
+		try {
+			process.kill(-state.pid, "SIGTERM");
+		} catch {
+			process.kill(state.pid, "SIGTERM");
+		}
+	}
+	for (let i = 0; i < 40 && alive(state.pid); i++) spawnSync("sleep", ["0.25"]);
+	if (alive(state.pid)) {
+		try {
+			process.kill(-state.pid, "SIGKILL");
+		} catch {
+			process.kill(state.pid, "SIGKILL");
+		}
+	}
+	rmSync(state.vault, { recursive: true, force: true });
+	rmSync(join(state.runDir, "data"), { recursive: true, force: true });
+	rmSync(join(state.runDir, "run.json"), { force: true });
+	try {
+		console.log(
+			`STOPPED run=${run}; evidence kept in ${join(state.runDir, "shots")}`,
+		);
+	} catch {}
 }

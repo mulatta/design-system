@@ -1,24 +1,19 @@
-import { spawnSync } from "node:child_process";
 import {
-	cpSync,
 	existsSync,
-	mkdirSync,
 	readdirSync,
 	readFileSync,
 	rmSync,
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { basename, join, resolve } from "node:path";
-import { buildSync } from "esbuild";
+import { join } from "node:path";
 import { type Browser, chromium, type Page } from "playwright-core";
-import { options as pluginBuild } from "../sequence-plugin/build.ts";
-import { buildTheme } from "../theme/build.ts";
+import type { Rgba } from "./page.d.ts";
 
 export const repo = process.cwd();
 export const verifyRoot = join(repo, "build", "verify");
 
-type InstalledPlugin = { dir: string; id: string };
+export type InstalledPlugin = { dir: string; id: string };
 
 export type RunState = {
 	pid: number;
@@ -43,7 +38,7 @@ export function runDirFor(run: string): string {
 	return join(verifyRoot, run);
 }
 
-function jsonObject(text: string, file: string): object {
+export function jsonObject(text: string, file: string): object {
 	let value: unknown;
 	try {
 		value = JSON.parse(text);
@@ -55,7 +50,7 @@ function jsonObject(text: string, file: string): object {
 	return value;
 }
 
-function field<T>(
+export function field<T>(
 	o: object,
 	key: string,
 	is: (value: unknown) => value is T,
@@ -68,7 +63,8 @@ function field<T>(
 }
 
 const isNumber = (value: unknown): value is number => typeof value === "number";
-const isString = (value: unknown): value is string => typeof value === "string";
+export const isString = (value: unknown): value is string =>
+	typeof value === "string";
 const isBoolean = (value: unknown): value is boolean =>
 	typeof value === "boolean";
 const isStrings = (value: unknown): value is string[] =>
@@ -118,17 +114,6 @@ export function requireLive(run: string): RunState {
 	const state = readState(run);
 	if (!alive(state.pid)) fail(`run "${run}" is not live; launch it again`);
 	return state;
-}
-
-export async function cdpVersion(
-	port: number,
-): Promise<Record<string, string> | null> {
-	try {
-		const res = await fetch(`http://127.0.0.1:${port}/json/version`);
-		return res.ok ? ((await res.json()) as Record<string, string>) : null;
-	} catch {
-		return null;
-	}
 }
 
 const recordErrors = () => {
@@ -190,107 +175,6 @@ export async function connect(
 	const open = pages().map((p) => p.url());
 	await browser.close();
 	fail(`no Obsidian window appeared; open pages: ${open.join(", ") || "none"}`);
-}
-
-export function installStyles(
-	vault: string,
-	theme: string,
-	snippetPaths: string[],
-	token: string | null,
-): string[] {
-	const stamp = token ? `\n/* ${token} */\n` : "";
-	if (theme === "wongoji") {
-		const fontsOut = process.env.WONGOJI_FONTS;
-		if (!fontsOut) fail("WONGOJI_FONTS is unset; run inside `nix develop -c`");
-		const dir = join(vault, ".obsidian", "themes", "Wongoji");
-		mkdirSync(dir, { recursive: true });
-		const fonts = readFileSync(
-			join(fontsOut, "share", "design-system", "fonts.css"),
-			"utf8",
-		);
-		const css = buildTheme();
-		writeFileSync(join(dir, "theme.css"), `${fonts}${css}${stamp}`);
-		cpSync(
-			join(repo, "obsidian", "theme", "manifest.json"),
-			join(dir, "manifest.json"),
-		);
-	}
-	const names: string[] = [];
-	if (snippetPaths.length > 0) {
-		const dir = join(vault, ".obsidian", "snippets");
-		mkdirSync(dir, { recursive: true });
-		for (const path of snippetPaths) {
-			const name = basename(path);
-			writeFileSync(join(dir, name), `${readFileSync(path, "utf8")}${stamp}`);
-			names.push(name.replace(/\.css$/, ""));
-		}
-	}
-	return names;
-}
-
-export function pluginFiles(dir: string): {
-	id: string;
-	files: Record<string, string>;
-} {
-	const manifestPath = join(dir, "manifest.json");
-	if (!existsSync(manifestPath))
-		fail(`${dir} is not an Obsidian plugin: manifest.json is missing`);
-	const manifest = readFileSync(manifestPath, "utf8");
-	const id = field(
-		jsonObject(manifest, manifestPath),
-		"id",
-		isString,
-		manifestPath,
-	);
-	const [main] = buildSync({
-		...pluginBuild,
-		entryPoints: [join(dir, "src", "main.ts")],
-		write: false,
-	}).outputFiles;
-	const files: Record<string, string> = {
-		"manifest.json": manifest,
-		"main.js": main.text,
-	};
-	const styles = join(dir, "styles.css");
-	if (existsSync(styles)) files["styles.css"] = readFileSync(styles, "utf8");
-	return { id, files };
-}
-
-export function pluginDir(vault: string, id: string): string {
-	return join(vault, ".obsidian", "plugins", id);
-}
-
-export function installPlugins(
-	vault: string,
-	dirs: string[],
-): InstalledPlugin[] {
-	return dirs.map((source) => {
-		const { id, files } = pluginFiles(source);
-		const dir = pluginDir(vault, id);
-		mkdirSync(dir, { recursive: true });
-		for (const [name, text] of Object.entries(files))
-			writeFileSync(join(dir, name), text);
-		return { dir: resolve(source), id };
-	});
-}
-
-export async function startPlugins(page: Page, ids: string[]): Promise<void> {
-	if (ids.length === 0) return;
-	await page.evaluate(async (ids) => {
-		const plugins = window.app.plugins;
-		await plugins.setEnable(true);
-		await plugins.loadManifests();
-		for (const id of ids) {
-			await plugins.disablePlugin(id);
-			await plugins.enablePluginAndSave(id);
-		}
-	}, ids);
-	await page.waitForFunction(
-		(ids) =>
-			ids.every((id) => window.app.plugins.plugins[id]?._loaded === true),
-		ids,
-		{ timeout: 15000, polling: 250 },
-	);
 }
 
 export async function conceal(page: Page): Promise<void> {
@@ -524,6 +408,64 @@ export function placeFor(view: string, mobile: boolean, size?: string) {
 	};
 }
 
+export const installFind = (page: Page) =>
+	page.evaluate(() => {
+		window.__wgFind = async (selector: string, last = false) => {
+			const visible = () =>
+				[...document.querySelectorAll(selector)].filter((e) =>
+					e.checkVisibility(),
+				);
+			const scroller = [
+				...document.querySelectorAll<HTMLElement>(
+					".workspace-leaf.mod-active .markdown-preview-view, .workspace-leaf.mod-active .cm-scroller",
+				),
+			].find((e) => e.checkVisibility());
+			if (scroller) scroller.scrollTop = 0;
+			let found: Element[] = [];
+			for (let before = -1; scroller?.scrollTop !== before; ) {
+				await new Promise((r) => setTimeout(r, 150));
+				found = visible();
+				if (found.length > 0 || !scroller) break;
+				before = scroller.scrollTop;
+				scroller.scrollTop += scroller.clientHeight * 0.7;
+			}
+			return (last ? found[found.length - 1] : found[0]) ?? null;
+		};
+	});
+
+export const installPaint = (page: Page) =>
+	page.evaluate(() => {
+		const probe = document
+			.createElement("canvas")
+			.getContext("2d") as CanvasRenderingContext2D;
+		const parse = (css: string): Rgba => {
+			probe.clearRect(0, 0, 1, 1);
+			probe.fillStyle = "#000";
+			probe.fillStyle = css;
+			probe.fillRect(0, 0, 1, 1);
+			const [r, g, b, a] = probe.getImageData(0, 0, 1, 1).data;
+			return [r, g, b, a / 255];
+		};
+		const over = (top: Rgba, under: Rgba): Rgba => {
+			const a = top[3];
+			const mix = (i: number) => top[i] * a + under[i] * (1 - a);
+			return [mix(0), mix(1), mix(2), 1];
+		};
+		const w = window;
+		w.__wgParse = parse;
+		w.__wgOver = over;
+		w.__wgGround = (el: Element) => {
+			const chain: Element[] = [];
+			for (let e: Element | null = el; e; e = e.parentElement) chain.push(e);
+			let bg: Rgba = [255, 255, 255, 1];
+			for (const e of chain.reverse()) {
+				const c = parse(getComputedStyle(e).backgroundColor);
+				if (c[3] > 0) bg = over(c, bg);
+			}
+			return bg;
+		};
+	});
+
 export const vaultFiles = (vault: string): Map<string, Buffer> =>
 	new Map(
 		readdirSync(vault, { recursive: true, encoding: "utf8" })
@@ -557,30 +499,4 @@ export async function restoreVault(
 			undone.push(`restored ${name}`);
 		}
 	return undone;
-}
-
-export function teardown(run: string, state: RunState): void {
-	if (alive(state.pid)) {
-		try {
-			process.kill(-state.pid, "SIGTERM");
-		} catch {
-			process.kill(state.pid, "SIGTERM");
-		}
-	}
-	for (let i = 0; i < 40 && alive(state.pid); i++) spawnSync("sleep", ["0.25"]);
-	if (alive(state.pid)) {
-		try {
-			process.kill(-state.pid, "SIGKILL");
-		} catch {
-			process.kill(state.pid, "SIGKILL");
-		}
-	}
-	rmSync(state.vault, { recursive: true, force: true });
-	rmSync(join(state.runDir, "data"), { recursive: true, force: true });
-	rmSync(join(state.runDir, "run.json"), { force: true });
-	try {
-		console.log(
-			`STOPPED run=${run}; evidence kept in ${join(state.runDir, "shots")}`,
-		);
-	} catch {}
 }
