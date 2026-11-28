@@ -181,7 +181,7 @@ function checkMap() {
 	const tables = {
 		row: table("editcheck.ts", "editChecks"),
 		pair: table("pairs.ts", "pairs"),
-		region: table("obsidian.ts", "regions"),
+		region: table("layers.ts", "regions"),
 		part: table("obsidian.ts", "parts"),
 		join: table("joins.ts", "joins"),
 	};

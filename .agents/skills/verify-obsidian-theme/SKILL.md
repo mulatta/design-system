@@ -72,7 +72,7 @@ The window is 1440x900, or 390x844 under phone emulation with `--mobile`. `shot`
 
 `editcheck`, `pairs`, and `drive` put the vault back as they found it. A `VAULT removed <file>` or `VAULT restored <file>` line names a file a check changed.
 
-A command's rows are a table in the file that holds the command: `parts` for `compare` and `regions` and `boundaries` for `layers` in `obsidian/testbed/obsidian.ts`, `joins` in `obsidian/testbed/joins.ts`, `editChecks` in `obsidian/testbed/editcheck.ts`, and `pairs` in `obsidian/testbed/pairs.ts`. Every call runs every row that applies to its view and layout. Only `compare` takes a filter, `--part`.
+A command's rows are a table in the file that holds the command: `parts` for `compare` in `obsidian/testbed/obsidian.ts`, `regions` and `boundaries` for `layers` in `obsidian/testbed/layers.ts`, `joins` in `obsidian/testbed/joins.ts`, `editChecks` in `obsidian/testbed/editcheck.ts`, and `pairs` in `obsidian/testbed/pairs.ts`. Every call runs every row that applies to its view and layout. Only `compare` takes a filter, `--part`.
 
 ### Capture a state
 
@@ -195,9 +195,10 @@ This stops the process group `launch` started for the run and deletes the run's 
 
 ## Helpers
 
-- `obsidian/testbed/obsidian.ts`: the harness's entry point. It dispatches each command and holds `shot`, `compare`, `layers`, and `drive` with their tables. Type-check the harness with `nix develop -c npm run obsidian:check`, which checks every `.ts` file in `obsidian/testbed/`. The `typecheck` flake check also runs it on every system.
+- `obsidian/testbed/obsidian.ts`: the harness's entry point. It dispatches each command and holds `shot`, `compare`, and `drive` with their tables. Type-check the harness with `nix develop -c npm run obsidian:check`, which checks every `.ts` file in `obsidian/testbed/`. The `typecheck` flake check also runs it on every system.
 - `obsidian/testbed/run.ts`: what the commands share. It reads `run.json`, connects to the app and leaves it, prepares a note in a view and scheme, places a row by view and layout, installs the page's element finder and paint reader, restores the vault, and converts a colour to hex and to OKLCH lightness for `layers` and `editcheck`.
 - `obsidian/testbed/lifecycle.ts`: `launch`, `doctor`, `sync`, and `stop`, with the theme, snippet, and plugin install and the teardown they share.
+- `obsidian/testbed/layers.ts`: `layers` and its `regions` and `boundaries` tables, with the region style it reads in the page.
 - `obsidian/testbed/joins.ts`: `joins` and its table, with the probe it installs in the page.
 - `obsidian/testbed/editcheck.ts`: `editcheck` and its `editChecks` table, with the checks it alone runs.
 - `obsidian/testbed/pairs.ts`: `pairs` and its table, with the probe it installs in the page and the diffs it reports.
