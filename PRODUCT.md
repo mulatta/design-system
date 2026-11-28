@@ -61,7 +61,7 @@ Consumers, in priority order:
 
 ## Evidence on Hand
 
-The tokens are written in DESIGN.md, the Wongoji system. The flake builds the embedded fonts (`fonts`), the Obsidian theme (`obsidian-theme`), its companion plugin for sequence blocks (`obsidian-sequence-plugin`), and the Impeccable package, and pins the `@google/design.md` linter. The devshell runs the theme in a disposable Obsidian vault for verification (`.agents/skills/verify-obsidian-theme`). No website consumer has shipped yet.
+What exists is what the flake's outputs (`nix flake show`) and DESIGN.md say; this document does not copy that list. It keeps only what no output shows: no website consumer has shipped yet.
 
 ## Product Principles
 
