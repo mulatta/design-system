@@ -72,7 +72,7 @@ The window is 1440x900, or 390x844 under phone emulation with `--mobile`. `shot`
 
 `editcheck`, `pairs`, and `drive` put the vault back as they found it. A `VAULT removed <file>` or `VAULT restored <file>` line names a file a check changed.
 
-A command's rows are a table in `obsidian/testbed/obsidian.ts`: `parts` for `compare`, `regions` and `boundaries` for `layers`, and `joins`, `editChecks`, and `pairs`. Every call runs every row that applies to its view and layout. Only `compare` takes a filter, `--part`.
+A command's rows are a table in the file that holds the command: `parts` for `compare`, `regions` and `boundaries` for `layers`, `joins`, and `editChecks` in `obsidian/testbed/obsidian.ts`, and `pairs` in `obsidian/testbed/pairs.ts`. Every call runs every row that applies to its view and layout. Only `compare` takes a filter, `--part`.
 
 ### Capture a state
 
@@ -121,7 +121,7 @@ obs editcheck [--scheme light|dark] [--mobile] [--note lab-note-ko]
 
 `editcheck` puts the window in states a plain `shot` never reaches, because `shot` clears focus and never places the cursor, and measures one rule in each. It writes a 2x crop of each row's element as `editcheck-<scheme>[-mobile]-<row>.png`.
 
-The rows are `text-focus`, `note-text-focus`, `property-select`, `raised-surfaces`, `control-focus`, `pane-rules`, `reading-table`, `live-table`, `reading-column`, `live-column`, `reading-edges`, `live-edges`, `floating-header`, `code-active-line`, `toggle-states`, and `embed-hover`. `note-text-focus` and `floating-header` run only on the phone, and `control-focus`, `pane-rules`, and `toggle-states` only on desktop. The feature file that names a row says what the row proves and what it cannot see. Search `features/` for the id. `nix flake check` (`docs`, `node checks/docs.ts`) holds this list, the `pairs` rows in editing-view.md, the regions in tonal-layers.md, the `(part …)` names in stock-geometry.md, and every `Joins:` name to the tables in `obsidian.ts`, both ways.
+The rows are `text-focus`, `note-text-focus`, `property-select`, `raised-surfaces`, `control-focus`, `pane-rules`, `reading-table`, `live-table`, `reading-column`, `live-column`, `reading-edges`, `live-edges`, `floating-header`, `code-active-line`, `toggle-states`, and `embed-hover`. `note-text-focus` and `floating-header` run only on the phone, and `control-focus`, `pane-rules`, and `toggle-states` only on desktop. The feature file that names a row says what the row proves and what it cannot see. Search `features/` for the id. `nix flake check` (`docs`, `node checks/docs.ts`) holds this list, the `pairs` rows in editing-view.md, the regions in tonal-layers.md, the `(part …)` names in stock-geometry.md, and every `Joins:` name to the harness tables, both ways.
 
 ### Check that the two views match
 
@@ -195,9 +195,10 @@ This stops the process group `launch` started for the run and deletes the run's 
 
 ## Helpers
 
-- `obsidian/testbed/obsidian.ts`: the harness's entry point. It dispatches each command and holds `shot`, `compare`, `layers`, `joins`, `editcheck`, `pairs`, and `drive` with their tables. Type-check the harness with `nix develop -c npm run obsidian:check`, which checks every `.ts` file in `obsidian/testbed/`. The `typecheck` flake check also runs it on every system.
+- `obsidian/testbed/obsidian.ts`: the harness's entry point. It dispatches each command and holds `shot`, `compare`, `layers`, `joins`, `editcheck`, and `drive` with their tables. Type-check the harness with `nix develop -c npm run obsidian:check`, which checks every `.ts` file in `obsidian/testbed/`. The `typecheck` flake check also runs it on every system.
 - `obsidian/testbed/run.ts`: what the commands share. It reads `run.json`, connects to the app and leaves it, prepares a note in a view and scheme, places a row by view and layout, installs the page's element finder and paint reader, and restores the vault.
 - `obsidian/testbed/lifecycle.ts`: `launch`, `doctor`, `sync`, and `stop`, with the theme, snippet, and plugin install and the teardown they share.
+- `obsidian/testbed/pairs.ts`: `pairs` and its table, with the probe it installs in the page and the diffs it reports.
 - `obsidian/testbed/seqcheck.ts`: `seqcheck`, with the fence parsing, the badge labels, and the control lookup it alone uses.
 - `obsidian/testbed/page.d.ts`: the types of the globals the harness installs in the Obsidian window and of the private Obsidian API it reads. A function passed to `page.evaluate` reaches the window as source text, so it may name these types but no value from outside its own body.
 - `nix/typecheck.nix`: the `typecheck` flake check. It runs `obsidian:check` and `docs:typecheck` and fails on any type error.

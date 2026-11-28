@@ -122,11 +122,12 @@ function checkSidecar() {
 			hexes(`${briefs}/${file}`, read(join(briefs, file)));
 }
 
-const harness = "obsidian/testbed/obsidian.ts";
+const harness = "obsidian/testbed";
 
-function table(source: string, name: string): string[] {
+function table(file: string, name: string): string[] {
+	const source = read(`${harness}/${file}`);
 	const start = source.indexOf(`\nconst ${name}`);
-	if (start < 0) throw new Error(`${harness}: no table ${name}`);
+	if (start < 0) throw new Error(`${harness}/${file}: no table ${name}`);
 	const end = source.indexOf("\n];", start);
 	const body = source.slice(start, end);
 	const ids = [...body.matchAll(/\bid: "([^"]+)"/g)].map((m) => m[1] ?? "");
@@ -171,7 +172,6 @@ function sameSet(
 }
 
 function checkMap() {
-	const source = read(harness);
 	const skill = ".agents/skills/verify-obsidian-theme";
 	const features = `${skill}/features`;
 	const files = readdirSync(join(root, features))
@@ -179,11 +179,11 @@ function checkMap() {
 		.map((f) => `${features}/${f}`);
 	const text = (path: string) => read(path);
 	const tables = {
-		row: table(source, "editChecks"),
-		pair: table(source, "pairs"),
-		region: table(source, "regions"),
-		part: table(source, "parts"),
-		join: table(source, "joins"),
+		row: table("obsidian.ts", "editChecks"),
+		pair: table("pairs.ts", "pairs"),
+		region: table("obsidian.ts", "regions"),
+		part: table("obsidian.ts", "parts"),
+		join: table("obsidian.ts", "joins"),
 	};
 	sameSet(
 		`${skill}/SKILL.md`,
