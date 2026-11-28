@@ -179,7 +179,7 @@ function checkMap() {
 		.map((f) => `${features}/${f}`);
 	const text = (path: string) => read(path);
 	const tables = {
-		row: table("obsidian.ts", "editChecks"),
+		row: table("editcheck.ts", "editChecks"),
 		pair: table("pairs.ts", "pairs"),
 		region: table("obsidian.ts", "regions"),
 		part: table("obsidian.ts", "parts"),

@@ -500,3 +500,19 @@ export async function restoreVault(
 		}
 	return undone;
 }
+
+export const linear = (c: number) => {
+	const v = c / 255;
+	return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+};
+
+export function oklchL([r, g, b]: Rgba): number {
+	const [R, G, B] = [linear(r), linear(g), linear(b)];
+	const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B);
+	const m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B);
+	const s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+	return 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
+}
+
+export const hex = ([r, g, b]: Rgba) =>
+	`#${[r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
