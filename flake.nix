@@ -65,6 +65,9 @@
         fonts = self.packages.${system}.fonts;
         obsidian-theme = self.packages.${system}.obsidian-theme;
         formatting = treefmtEval.${system}.config.build.check self;
+        docs = pkgsFor.${system}.runCommand "docs-check" {
+          nativeBuildInputs = [ pkgsFor.${system}.nodejs ];
+        } "node ${self}/checks/docs.ts ${self} > $out";
       });
     };
 }

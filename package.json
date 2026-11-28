@@ -15,7 +15,9 @@
 		"obsidian:layers": "node obsidian/testbed/obsidian.ts layers",
 		"obsidian:sync": "node obsidian/testbed/obsidian.ts sync --run main",
 		"obsidian:stop": "node obsidian/testbed/obsidian.ts stop --run main",
-		"obsidian:check": "tsc -p obsidian/testbed"
+		"obsidian:check": "tsc -p obsidian/testbed",
+		"docs:check": "node checks/docs.ts",
+		"docs:typecheck": "tsc -p checks"
 	},
 	"devDependencies": {
 		"@google/design.md": "0.4.0",
