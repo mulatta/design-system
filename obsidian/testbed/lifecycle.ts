@@ -138,14 +138,21 @@ function pluginDir(vault: string, id: string): string {
 	return join(vault, ".obsidian", "plugins", id);
 }
 
+function writePlugin(
+	vault: string,
+	{ id, files }: ReturnType<typeof pluginFiles>,
+): void {
+	const dir = pluginDir(vault, id);
+	mkdirSync(dir, { recursive: true });
+	for (const [name, text] of Object.entries(files))
+		writeFileSync(join(dir, name), text);
+}
+
 function installPlugins(vault: string, dirs: string[]): InstalledPlugin[] {
 	return dirs.map((source) => {
-		const { id, files } = pluginFiles(source);
-		const dir = pluginDir(vault, id);
-		mkdirSync(dir, { recursive: true });
-		for (const [name, text] of Object.entries(files))
-			writeFileSync(join(dir, name), text);
-		return { dir: resolve(source), id };
+		const plugin = pluginFiles(source);
+		writePlugin(vault, plugin);
+		return { dir: resolve(source), id: plugin.id };
 	});
 }
 
@@ -312,7 +319,11 @@ export async function launch(args: string[]): Promise<void> {
 		snippetPaths,
 		null,
 	);
-	const plugins = installPlugins(vault, values.plugin);
+	const built = values.plugin.map((source) => ({
+		dir: resolve(source),
+		...pluginFiles(source),
+	}));
+	const plugins = built.map(({ dir, id }) => ({ dir, id }));
 	writeFileSync(
 		join(vault, ".obsidian", "appearance.json"),
 		JSON.stringify(appearance, null, 2),
@@ -378,6 +389,7 @@ export async function launch(args: string[]): Promise<void> {
 			null,
 			{ timeout: 60000 },
 		);
+		for (const plugin of built) writePlugin(vault, plugin);
 		await startPlugins(
 			page,
 			plugins.map((p) => p.id),
@@ -421,6 +433,10 @@ export async function doctor(args: string[]): Promise<void> {
 				layoutReady: app?.workspace?.layoutReady === true,
 				vaultPath: app?.vault?.adapter?.basePath ?? null,
 				cssTheme: app?.customCss?.theme ?? null,
+				themeLoaded: (app?.customCss?.styleEl?.textContent?.length ?? 0) > 0,
+				modals: [...document.querySelectorAll(".modal-container")].map(
+					(m) => m.textContent?.slice(0, 80) ?? "",
+				),
 				enabledSnippets: [...(app?.customCss?.enabledSnippets ?? [])],
 				enabledPlugins: Object.keys(app?.plugins?.plugins ?? {}),
 				scheme: document.body.classList.contains("theme-dark")
@@ -453,7 +469,9 @@ export async function doctor(args: string[]): Promise<void> {
 		cdp.includes("obsidian") &&
 		seen?.layoutReady === true &&
 		seen.vaultPath === state.vault &&
-		(state.theme !== "wongoji" || seen.cssTheme === "Wongoji") &&
+		(state.theme !== "wongoji" ||
+			(seen.cssTheme === "Wongoji" && seen.themeLoaded)) &&
+		seen.modals.length === 0 &&
 		state.plugins.every((p) => seen.enabledPlugins.includes(p.id)) &&
 		seen.pageErrors.length === 0 &&
 		current;

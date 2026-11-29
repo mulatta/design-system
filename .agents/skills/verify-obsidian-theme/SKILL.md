@@ -47,7 +47,8 @@ obs doctor
 This changes nothing in the run, prints JSON, and exits 1 unless `"ok"` is true. When it is false, read these fields:
 
 - `vaultPath` is this run's disposable vault. A different path means you are attached to the wrong Obsidian. Stop.
-- `cssTheme` is `Wongoji` when launched with the theme. A stock run reports `""`.
+- `cssTheme` is `Wongoji` when launched with the theme. A stock run reports `""`. `themeLoaded` is true once the theme's CSS is in the page; Obsidian names the theme before it loads the CSS.
+- `modals` is empty. Obsidian loads no theme CSS while a dialog such as its trust prompt is open, so `launch` writes the plugins only after the vault is open, where the prompt never appears.
 - `installCurrent` is true. False means an edit has not been synced, so run `obs sync`.
 - `pageErrors` is empty. It lists every uncaught exception, unhandled promise rejection, and `console.error` call in the page since `launch` or the last `sync`. Obsidian catches an error a plugin throws while rendering and logs it this way, so a block can look right in a capture while its code failed. The record misses an error thrown before `launch` connects, and one in the settings window, which is a second page.
 
@@ -208,6 +209,6 @@ This stops the process group `launch` started for the run and deletes the run's 
 - `obsidian/testbed/seqcheck.ts`: `seqcheck`, with the fence parsing, the badge labels, and the control lookup it alone uses.
 - `obsidian/testbed/page.d.ts`: the types of the globals the harness installs in the Obsidian window and of the private Obsidian API it reads. A function passed to `page.evaluate` reaches the window as source text, so it may name these types but no value from outside its own body.
 - `nix/typecheck.nix`: the `typecheck` flake check. It runs `obsidian:check` and `docs:typecheck` and fails on any type error.
-- `nix/obsidian-e2e.nix`: the `obsidian-e2e` flake check on Linux. It sets `WONGOJI_FONTS` as the devshell does, launches with `--visible` and the sequence plugin under Xvfb at 192 dpi, so the device pixel ratio is 2 as on a Retina screen, and fails unless `doctor`, `seqcheck`, and `editcheck`, `pairs` and `joins` in both schemes, desktop and `--mobile`, pass. `shot`, `compare`, and `layers` give no verdict and stay local.
+- `nix/obsidian-e2e.nix`: the `obsidian-e2e` flake check on Linux. It sets `WONGOJI_FONTS` as the devshell does, launches with `--visible` and the sequence plugin under Xvfb at 192 dpi, so the device pixel ratio is 2 as on a Retina screen, and fails unless `doctor`, `sync`, `seqcheck`, and `editcheck`, `pairs` and `joins` in both schemes, desktop and `--mobile`, pass. `shot`, `compare`, and `layers` give no verdict and stay local.
 - `obsidian/testbed/notes/*.md`: the notes every run starts from.
 - `features/`: the verification map, one file per feature.

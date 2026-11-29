@@ -82,7 +82,11 @@ interface HarnessApp extends App {
 	isMobile: boolean;
 	emulateMobile(mobile: boolean): void;
 	changeTheme?: (id: string) => void;
-	customCss: { theme: string; enabledSnippets: Set<string> };
+	customCss: {
+		theme: string;
+		enabledSnippets: Set<string>;
+		styleEl: HTMLStyleElement;
+	};
 	commands: {
 		executeCommandById(id: string): boolean;
 		findCommand(id: string): Command | undefined;

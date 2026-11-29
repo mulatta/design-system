@@ -53,6 +53,7 @@ buildNpmPackage {
       obs launch --visible --plugin obsidian/sequence-plugin || exit 1
       status=0
       obs doctor || status=1
+      obs sync || status=1
       for scheme in light dark; do
         for device in "" --mobile; do
           obs editcheck --scheme $scheme $device || status=1
