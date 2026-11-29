@@ -9,3 +9,7 @@ node_modules/
 
 # Local build outputs
 /build/
+
+# Agent instructions, ignored by the global gitignore
+!/AGENTS.md
+!/CLAUDE.md
